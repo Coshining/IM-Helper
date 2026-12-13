@@ -116,19 +116,20 @@ namespace Acceptance
                 return before + "/" + bridge.Current(turn) + "/" + after + "/" + bridge.Current(next) + "/" +
                     (Supply(Turn("west")).Skill == general.Body);
             });
-            Case("S08-inherited", "True/True/restored/True", () => {
+            Case("S08-inherited", "1.0/2.0/rejected/restored/1.0", () => {
                 var east = Strategy(Turn());
-                var general = Example("general-reply");
                 var sales = Example();
-                east.Install(general);
+                var broken = Packages.Create(Header + Fields.Replace("风险：待确认\n", ""));
                 east.Install(sales);
-                east.Select(general.Digest, true);
-                bool prior = east.Resolve().Digest == general.Digest;
-                east.Select(sales.Digest);
-                bool selected = east.Resolve().Digest == sales.Digest;
+                east.Install(broken);
+                east.Select(sales.Digest, true);
+                string prior = east.Resolve().Version;
+                east.Select(broken.Digest);
+                string selected = east.Resolve().Version;
+                string trial = Rejection(() => Trial.Run(east.Resolve(), Offer), "格式错误");
                 string outcome = Rejection(() => east.Rollback(), "没有可回滚");
-                return prior + "/" + selected + "/" + (outcome == "accepted" ? "restored" : outcome) + "/" +
-                    (east.Resolve().Digest == general.Digest);
+                return prior + "/" + selected + "/" + trial + "/" + (outcome == "accepted" ? "restored" : outcome) +
+                    "/" + east.Resolve().Version;
             });
         }
     }

@@ -31,7 +31,7 @@ try {
     [IO.Compression.ZipFile]::ExtractToDirectory($archive, $work)
     $framework = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319"
     $refs = @('System.Security','System.Runtime.Serialization','System.IO.Compression',
-        'System.IO.Compression.FileSystem','System.Xml.Linq','System.Net.Http') | ForEach-Object { "/r:$_.dll" }
+        'System.IO.Compression.FileSystem','System.Xml.Linq','System.Net.Http','System.Web.Extensions') | ForEach-Object { "/r:$_.dll" }
     $refs += @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { "/r:$framework/WPF/$_.dll" }
     $inputs = @(Get-ChildItem -LiteralPath (Join-Path $work 'observer') -Recurse -File -Filter '*.cs')
     $tests = @(Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.cs')
