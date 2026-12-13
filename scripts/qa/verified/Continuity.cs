@@ -7,7 +7,13 @@ using IMHelper.WeixinDevice;
 
 internal static class Audit
 {
-    internal static void Write(string message) { throw new InvalidOperationException(message); }
+    internal static void Write(string message)
+    {
+#if TITLE
+        if (message.StartsWith("memory_title_rejected reason=", StringComparison.Ordinal)) return;
+#endif
+        throw new InvalidOperationException(message);
+    }
 }
 
 namespace IMHelper.App
@@ -18,19 +24,28 @@ namespace IMHelper.App
         private readonly List<MergeResult> merges = new List<MergeResult>();
         private DesktopScope memoryScope;
         private MemoryBridge bridge;
+#if TITLE
+        private const string ArchiveTitle = "QA display";
+#else
+        private string ArchiveTitle { get { return memoryScope.Contact; } }
+#endif
 
         private void ConnectMemory(DesktopScope scope)
         {
             memoryScope = scope;
             bridge = new MemoryBridge(Path.Combine(Trace.Root, "memory"));
             using (var archive = Archive(true)) archive.Service.Consent(archive.Chat, true, false);
+#if TITLE
+            WireTitles();
+#else
             bridge.Merged += (turn, result) => merges.Add(result);
             modules.Observed += bridge.Observe;
+#endif
         }
 
         private DesktopArchive Archive(bool create)
         {
-            return new DesktopArchive(bridge.Root, memoryScope, VerifiedChat.Plugin, memoryScope.Contact, create);
+            return new DesktopArchive(bridge.Root, memoryScope, VerifiedChat.Plugin, ArchiveTitle, create);
         }
 
         private HistoryView Read()
@@ -85,6 +100,9 @@ namespace IMHelper.App
             CheckMemory("transfer", 2, 1);
             var prior = Read();
             var reopened = new MemoryBridge(bridge.Root);
+#if TITLE
+            reopened.ResolveTitle = CurrentTitle;
+#endif
             var results = new List<MergeResult>();
             reopened.Merged += (turn, result) => results.Add(result);
             using (var reader = new VerifiedChat(memoryScope, () => main))

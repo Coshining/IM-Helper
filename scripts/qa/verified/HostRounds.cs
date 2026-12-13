@@ -115,6 +115,9 @@ namespace IMHelper.App
 #if CONTINUITY
             CheckMemory("alternate", 3, 2);
 #endif
+#if TITLE
+            CheckOrder("verified", true);
+#endif
         }
 
         private static int Main()
@@ -132,6 +135,9 @@ namespace IMHelper.App
                 using (var test = new HostRounds("restart")) test.Restart();
                 using (var test = new HostRounds("single")) test.RestoreSingle();
                 Console.WriteLine("continuity pass={0} fail={1}", memoryPass, memoryFail);
+#if TITLE
+                if (!RunTitles()) return 2;
+#endif
                 if (memoryFail != 0) return 2;
 #endif
                 return failed == 0 ? 0 : 2;

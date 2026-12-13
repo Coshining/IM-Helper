@@ -104,10 +104,16 @@ namespace IMHelper.App
     {
         internal static string Root { get; private set; }
         internal static int Published, Live, Calls, Observed, Accepted, AcceptedLive;
+#if TITLE
+        internal static readonly List<string> Order = new List<string>();
+#endif
         internal static void Start(string name)
         {
             Root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name);
             Published = Live = Calls = Observed = Accepted = AcceptedLive = 0;
+#if TITLE
+            Order.Clear();
+#endif
         }
         internal static void Publish(DesktopTurn turn) { Published++; if (!turn.Baseline) Live++; }
         internal static void Feed(DesktopTurn turn) { Calls++; }
@@ -116,6 +122,9 @@ namespace IMHelper.App
             Observed++;
             if (!accepted) return;
             Accepted++;
+#if TITLE
+            Order.Add(data.Round.SourcePlugin + ":" + data.Round.SourcePosition + ":" + data.Target.Round + ":" + data.Target.Context);
+#endif
             if (data.Round.Origin == Origin.Live) AcceptedLive++;
         }
         internal static string Counts()
