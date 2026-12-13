@@ -22,9 +22,35 @@ namespace IMHelper.Memory
                 var observations = rows.Select((bubble, index) => new Observation(
                     bubble.Own ? Direction.Own : Direction.Peer, bubble.Text,
                     turn.Scope.Group && !bubble.Own && index == rows.Length - 1 ? turn.Identity.Speaker : null)).ToArray();
+                if (turn.Scope.Group) AlignSpeakers(archive.Service.ReadHistory(archive.Chat).Messages, observations);
                 if (!turn.Verified) return;
                 archive.Service.Merge(archive.Chat, turn.Baseline ? Capture.Baseline : Capture.Live, true, observations);
             });
+        }
+
+        static void AlignSpeakers(Message[] previous, Observation[] rows)
+        {
+            for (int length = Math.Min(previous.Length, rows.Length); length > 0; length--)
+            {
+                int start = previous.Length - length;
+                int matched = 0;
+                while (matched < length)
+                {
+                    var stored = previous[start + matched];
+                    var current = rows[matched];
+                    if (stored.Direction != current.Direction || !stored.HasText(current) ||
+                        (current.Speaker != null && stored.Speaker != current.Speaker)) break;
+                    matched++;
+                }
+                if (matched != length) continue;
+                for (int index = 0; index < length; index++)
+                {
+                    var speaker = previous[start + index].Speaker;
+                    if (speaker != null && rows[index].Speaker == null)
+                        rows[index] = new Observation(rows[index].Direction, rows[index].Text, speaker);
+                }
+                return;
+            }
         }
 
         internal void Supply(DesktopTurn turn, ReplyContext context)

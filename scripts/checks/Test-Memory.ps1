@@ -274,6 +274,26 @@ static class MemoryChecks
             app.Publish(turn);
             app.Enrich(turn,context);
             Check(context.Profile == null && !Directory.GetFiles(path,"*.imh",SearchOption.AllDirectories).Any(),"delete persists");
+            var group = new DesktopScope("a","c",true,false,stop.Token);
+            using (var record = new DesktopArchive(path,group,"test","群",true))
+                record.Service.Consent(record.Chat,true,true);
+            var sample = new Bubble(false,"同文");
+            var firstTurn = new DesktopTurn(group,IntPtr.Zero,1,new Snapshot("群",sample),stop.Token,true);
+            firstTurn.Identity = new VerifiedIdentity("test","a","c",true,"甲",1,1,1,stop.Token,()=>true);
+            app.Publish(firstTurn);
+            var secondTurn = new DesktopTurn(group,IntPtr.Zero,1,new Snapshot("群",sample,sample),stop.Token,false);
+            secondTurn.Identity = new VerifiedIdentity("test","a","c",true,"乙",1,2,2,stop.Token,()=>true);
+            app.Publish(secondTurn);
+            app.Publish(secondTurn);
+            using (var record = new DesktopArchive(path,group,"test","群",false))
+            {
+                var stored = record.Service.ReadHistory(record.Chat);
+                Check(!stored.HasGap && stored.Messages.Select(row=>row.Speaker).SequenceEqual(new[]{"甲","乙"}),"group overlap");
+                var fact = record.Service.Remember(record.Chat,MemoryKind.Fact,"同文","不串人",new[]{stored.Messages[0].Id});
+                record.Service.SetReview(record.Chat,fact,Review.Confirmed);
+            }
+            app.Enrich(secondTurn,context);
+            Check(context.Profile == null,"no group leak");
             stop.Cancel();
             context.Profile = null;
             bridge.Supply(turn,context);
