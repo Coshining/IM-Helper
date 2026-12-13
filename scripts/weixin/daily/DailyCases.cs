@@ -23,19 +23,32 @@ internal static partial class Checks
             var grant = new DailyGrant(target, 3, stop.Token, (item, version) => item == target && version == 3,
                 () => true, () => false);
             var preview = new DailyPreview(grant, DailyChannel.Uia, new Snapshot(target.Caption, new Bubble(false, "合成")), stop.Token);
-            using (var observing = new PreviewSession(scope, () => true))
+            var modules = new DesktopModules();
+            var driver = (WriteDriver)modules.WriteDriver;
+            var daily = modules.Observers["微信日常 · 独立授权"];
+            using (var observing = (PreviewSession)daily(scope))
             {
-                Check(observing.Current == null && reads == 0 && !grant.Allows(DailyChannel.Ocr), "idle");
+                Check(driver.PreviewFor(scope) == observing && observing.Current == null && reads == 0 &&
+                    !grant.Allows(DailyChannel.Ocr), "idle");
                 observing.Attach(new CancellationTokenSource(), () => { reads++; return preview; }, item => item == preview);
                 var chat = observing.Current;
                 Check(chat != null && chat.Identity == null && chat.Baseline && chat.Window == target.Handle &&
                     observing.Recheck(chat) && observing.Current == chat, "local baseline");
+                var turn = new DesktopTurn(scope, chat.Window, chat.Generation, chat.View, scope.Stop, true);
+                Check(!modules.Publish(turn) && !turn.Verified && driver.Inspect(turn) == null, "no publishing");
                 access.Cancel();
-                Check(!observing.Recheck(chat) && observing.Current == null && reads == 1, "privacy stop");
+                Check(!observing.Recheck(chat) && observing.Current == null && reads == 1 &&
+                    driver.PreviewFor(scope) == null && observing.Quiescent, "privacy stop");
             }
             var restricted = new DesktopScope("acct", "文件传输助手", false, false, stop.Token);
-            using (var observing = new PreviewSession(restricted, () => true))
-                Check(!observing.Available && observing.Current == null, "restricted daily");
+            using (var observing = daily(restricted))
+                Check(driver.PreviewFor(restricted) == null && observing.Current == null, "restricted daily");
+            var manual = new DesktopScope("acct", "peer", false, false, stop.Token);
+            using (var observing = (PreviewSession)daily(manual))
+            {
+                observing.Revoke();
+                Check(!observing.Available && observing.Current == null && driver.PreviewFor(manual) == null, "manual stop");
+            }
         }
         Console.WriteLine("synthetic daily local-only preview + revocation pass");
     }

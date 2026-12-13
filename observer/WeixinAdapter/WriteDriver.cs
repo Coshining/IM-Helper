@@ -43,7 +43,25 @@ namespace IMHelper.WeixinDevice
         private volatile Ticket pending;
         private readonly object bindingLock = new object();
         private int inFlight;
+        private DesktopScope previewScope;
+        private PreviewSession preview;
         internal Func<string, string, bool, bool> Permitted { get; set; }
+
+        internal PreviewSession PreviewFor(DesktopScope scope)
+        {
+            return scope == previewScope && preview != null && preview.Available ? preview : null;
+        }
+
+        internal IDesktopObserver Daily(DesktopScope scope)
+        {
+            var verified = Bind(scope);
+            if (device != null || !Allowed(scope)) return verified;
+            lock (bindingLock)
+            {
+                previewScope = scope;
+                return preview = new PreviewSession(scope, () => Allowed(scope));
+            }
+        }
 
         internal bool EmptyFor(Func<VerifiedIdentity, bool> matches)
         {
@@ -51,7 +69,7 @@ namespace IMHelper.WeixinDevice
             {
                 var identity = session == null ? null : session.CachedIdentity;
                 var ticket = pending;
-                return Volatile.Read(ref inFlight) == 0 && (ticket == null || !matches(ticket.Turn.Identity)) &&
+                return (preview == null || preview.Quiescent) && Volatile.Read(ref inFlight) == 0 && (ticket == null || !matches(ticket.Turn.Identity)) &&
                     (identity == null ? device == null : !matches(identity));
             }
         }
@@ -66,6 +84,7 @@ namespace IMHelper.WeixinDevice
         {
             lock (bindingLock)
             {
+                if (preview != null && !preview.Quiescent) return false;
                 var identity = session == null ? null : session.CachedIdentity;
                 var ticket = pending;
                 if (identity == null && ticket != null) identity = ticket.Turn.Identity;
@@ -86,6 +105,8 @@ namespace IMHelper.WeixinDevice
         {
             lock (bindingLock)
             {
+                if (preview != null) preview.Dispose();
+                preview = null; previewScope = null;
                 if (session != null) session.Dispose();
                 pending = null;
                 device = Allowed(scope) ? connect(scope) : null;

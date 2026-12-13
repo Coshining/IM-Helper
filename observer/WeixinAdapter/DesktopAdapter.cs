@@ -21,9 +21,9 @@ namespace IMHelper.App
             WriteDriver = driver;
             Observers.Add("普通微信 · 结构化核验", driver.Bind);
             Observers.Add(RootCheckEntry.Mode, roots.Run);
-            Observers.Add("微信日常 · 独立授权", scope => driver.Bind(scope));
+            Observers.Add("微信日常 · 独立授权", driver.Daily);
             Pages.Add("微信设备", scope => WindowGrant.Restricted(scope) ?
-                (Control)new DevicePage(scope, roots.For(scope)) : new DailyPage(scope, Gate, profile));
+                (Control)new DevicePage(scope, roots.For(scope)) : new DailyPage(scope, Gate, profile, driver.PreviewFor(scope)));
         }
     }
 }
@@ -72,10 +72,12 @@ namespace IMHelper.WeixinDevice
         private Inbox inbox;
         private bool running;
 
-        internal DailyPage(DesktopScope scope, DesktopGate gate, Profile profile)
+        internal DailyPage(DesktopScope scope, DesktopGate gate, Profile profile, PreviewSession preview)
         {
             this.scope = scope; this.gate = gate; this.profile = profile;
             AutoScroll = true; FlowDirection = FlowDirection.TopDown; WrapContents = false; Padding = new Padding(16);
+            if (preview != null) Controls.Add(new Pairing(preview));
+            else Controls.Add(DevicePage.TextLine("临时预览请在插件与范围中启用“微信日常 · 独立授权”。"));
             Controls.AddRange(new Control[] {
                 DevicePage.TextLine("普通微信 · 日常模式（须另行授权）"),
                 DevicePage.TextLine("聊天依赖窗口、账号、联系人和末尾位置复核。未取得校准和写入许可时禁止代发或托管。"),
@@ -96,6 +98,7 @@ namespace IMHelper.WeixinDevice
         private bool Permitted()
         {
             return !IsDisposed && !scope.Synthetic && !WindowGrant.Restricted(scope) && scope.Stop.CanBeCanceled &&
+                scope.CanAccess(VerifiedChat.Plugin) &&
                 !scope.Stop.IsCancellationRequested && profile.ListAccount != null && profile.Unread != null &&
                 profile.Selected != null && profile.DailyConsent != null && profile.DailyConsent(scope);
         }

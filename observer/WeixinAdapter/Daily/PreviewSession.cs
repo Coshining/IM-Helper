@@ -17,10 +17,11 @@ namespace IMHelper.WeixinDevice
         private ObservedChat current;
         private DateTime next;
         private int generation, reading;
-        private bool disposed;
+        private volatile bool disposed;
         private VisibleMessages visible;
         internal string Status { get; private set; }
         internal bool Busy { get { return Volatile.Read(ref reading) != 0; } }
+        internal bool Quiescent { get { return !Busy && (disposed || stop.IsCancellationRequested || source == null); } }
 
         internal PreviewSession(DesktopScope scope, Func<bool> allowed)
         {
@@ -62,6 +63,7 @@ namespace IMHelper.WeixinDevice
             get
             {
                 if (!Available || read == null) return Clear();
+                if (active != null && active.Revoked.IsCancellationRequested) return Clear();
                 if (DateTime.UtcNow < next) return active != null && !active.Revoked.IsCancellationRequested ? current : Clear();
                 next = DateTime.UtcNow.AddMilliseconds(650);
                 Interlocked.Increment(ref reading);
@@ -70,7 +72,8 @@ namespace IMHelper.WeixinDevice
                     var preview = Available ? read() : null;
                     if (preview == null || !Available || preview.Revoked.IsCancellationRequested || preview.Channel != DailyChannel.Uia)
                     {
-                        Status = visible != null && visible.Status != null ? visible.Status : "未取得双帧证据，检查遮挡和窗口状态。";
+                        Status = visible != null && visible.Status != null && !visible.Status.StartsWith("本机临时预览") ?
+                            visible.Status : "未取得双帧证据，检查遮挡和窗口状态。";
                         return Clear();
                     }
                     if (preview == active) return current;
