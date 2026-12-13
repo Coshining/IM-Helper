@@ -1,6 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{7,40}$')][string]$Revision)
+param([Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{7,40}$')][string]$Revision,
+    [switch]$BuildOnly)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -48,12 +49,32 @@ try {
     if (Test-Path -LiteralPath $app) { throw 'Unexpected build artifact' }
     $build = Join-Path $tree 'scripts/Observer.ps1'
     Report "build=started sha256=$((Get-FileHash -LiteralPath $build).Hash)"
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $build -Action Build 2>&1 |
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $build -Action Build 2>$null |
         ForEach-Object {
             if ($_ -match 'Build (compiler=CS\d{4}( source=[A-Za-z0-9_./\\(),-]+)?)$') { Report $Matches[1] }
         }
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $app -PathType Leaf)) { throw 'Clean build failed' }
     Report "build=passed sha256=$((Get-FileHash -LiteralPath $app).Hash)"
+    if ($BuildOnly) { Report 'mode=build-only'; exit 0 }
+    $probe = Join-Path (Split-Path -Parent $app) 'Acceptance.exe'
+    $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    $files = @(Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.cs' | Sort-Object Name | ForEach-Object FullName)
+    foreach ($file in $files) { Report "suite=$([IO.Path]::GetFileName($file)) sha256=$((Get-FileHash -LiteralPath $file).Hash)" }
+    & $compiler /nologo /langversion:5 /codepage:65001 /target:exe /platform:x64 /warnaserror "/reference:$app" "/out:$probe" @files |
+        ForEach-Object { if ($_ -match '([\w]+\.cs\(\d+,\d+\)).*(CS\d{4})') { Report "probe=$($Matches[1]) code=$($Matches[2])" } }
+    if ($LASTEXITCODE) { throw 'Probe compile failed' }
+    Push-Location -LiteralPath $tree
+    try {
+        $results = @(& $probe)
+        $result = $LASTEXITCODE
+    } finally { Pop-Location }
+    foreach ($line in $results) {
+        if ($line -notmatch '^(PASS|FAIL|ERROR|INFO) [A-Za-z0-9_.=-]+$') { throw 'Unexpected probe output' }
+        Report $line
+    }
+    if ($result -notin @(0,2) -or $results[-1] -ne 'INFO completed') { throw 'Incomplete probe' }
+    Report "probe_exit=$result"
+    exit $result
 } catch {
     Report "failure line=$($_.InvocationInfo.ScriptLineNumber) type=$($_.Exception.GetType().Name)"
     exit 1
