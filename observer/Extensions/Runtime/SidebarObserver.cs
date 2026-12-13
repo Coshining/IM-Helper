@@ -20,6 +20,8 @@ namespace IMHelper.Extensions
         private DateTime expires;
         private string binding, signature;
         private int generation;
+        private GrantLease lease;
+        private CancellationTokenRegistration privacyStop;
 
         internal static bool Confirm(IWin32Window owner, Package package, string action)
         {
@@ -30,7 +32,7 @@ namespace IMHelper.Extensions
                 MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 
-        internal SidebarObserver(DesktopScope scope)
+        internal SidebarObserver(DesktopScope scope, PluginGrants grants)
         {
             this.scope = scope;
             session = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop);
@@ -47,7 +49,17 @@ namespace IMHelper.Extensions
                     if (!catalog.Ids.Contains(item.Id) || catalog.Load(item.Id, false).Digest != item.Digest)
                         throw new InvalidDataException("该版本未登记，请重新试读。");
                     var package = catalog.Load(item.Id, false);
-                    if (package.Digest != item.Digest || !Confirm(null, package, "仅将匹配档案和会话的观察传给侧栏，持续至暂停？") || stop.IsCancellationRequested) return;
+                    var privacy = scope.PrivacyToken(package.Id);
+                    privacy.ThrowIfCancellationRequested();
+                    var approval = new GrantScope(package.Id);
+                    var last = grants.Read(approval);
+                    var hint = last == null ? "未缓存插件审批。" : last.Digest == package.Digest ? "仍须重新确认。" : "插件摘要已更改。";
+                    if (package.Digest != item.Digest || !Confirm(null, package, hint + "\n仅将匹配档案和会话的观察传给侧栏，持续至暂停？") ||
+                        stop.IsCancellationRequested || !scope.CanAccess(package.Id)) return;
+                    lease = grants.Bind(new GrantScope(package.Id, scope.Account, scope.Contact, scope.Group), Revoke);
+                    privacyStop = privacy.Register(Revoke);
+                    stop.ThrowIfCancellationRequested();
+                    lease.Commit(() => grants.Remember(approval, package.Digest));
                     Audit.Write("plugin_approved actor=local policy=sidebar-v1 digest=" + package.Digest.Substring(0, 12));
                     Task.Run(() => Monitor(package), stop);
                 }
@@ -67,7 +79,7 @@ namespace IMHelper.Extensions
                 {
                     var matches = source.Read(stop).Select(item => item.Chat).Where(chat => chat.account == scope.Account &&
                         chat.conversation == scope.Contact && chat.group == scope.Group).ToArray();
-                    Update(matches.Length == 1 ? matches[0] : null);
+                    Update(scope.CanAccess(package.Id) && matches.Length == 1 ? matches[0] : null);
                 } while (!stop.WaitHandle.WaitOne(650));
             }
             catch (Exception error)
@@ -108,7 +120,13 @@ namespace IMHelper.Extensions
         }
 
         public bool Recheck(ObservedChat chat) { return chat != null && chat == Current; }
-        public void Dispose() { session.Cancel(); session.Dispose(); Update(null); }
+        private void Revoke() { session.Cancel(); Update(null); }
+        public void Dispose()
+        {
+            privacyStop.Dispose();
+            if (lease != null) lease.Dispose();
+            Revoke(); session.Dispose();
+        }
     }
 }
 #endif

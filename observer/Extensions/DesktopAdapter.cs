@@ -16,8 +16,8 @@ namespace IMHelper.App
 
         partial void RegisterPlugins()
         {
-            Pages.Add("IM 插件", scope => new IMHelper.Extensions.PluginPanel(scope));
-            Observers.Add("第三方 IM · 只读", scope => new IMHelper.Extensions.SidebarObserver(scope));
+            Pages.Add("IM 插件", scope => new IMHelper.Extensions.PluginPanel(scope, pluginGrants));
+            Observers.Add("第三方 IM · 只读", scope => new IMHelper.Extensions.SidebarObserver(scope, pluginGrants));
         }
     }
 }
@@ -27,6 +27,10 @@ namespace IMHelper.Extensions
     internal sealed class PluginPanel : FlowLayoutPanel
     {
         private readonly DesktopScope scope;
+        private readonly PluginGrants grants;
+        private GrantLease lease;
+        private CancellationTokenSource approvalStop;
+        private CancellationTokenRegistration privacyStop;
         private readonly Catalog catalog;
         private readonly ComboBox installed = new ComboBox { Width = 235, DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox details = Box(134), output = Box(182);
@@ -43,9 +47,10 @@ namespace IMHelper.Extensions
             return new TextBox { ReadOnly = true, Multiline = true, Width = 610, Height = height, ScrollBars = ScrollBars.Vertical };
         }
 
-        internal PluginPanel(DesktopScope scope)
+        internal PluginPanel(DesktopScope scope, PluginGrants grants)
         {
             this.scope = scope;
+            this.grants = grants;
             if (!scope.Synthetic)
             {
                 catalog = Catalog.ForAccount(scope.Account);
@@ -134,14 +139,27 @@ namespace IMHelper.Extensions
         private void ResetView()
         {
             Stop();
+            summary = null;
             output.Clear(); enable.Enabled = export.Enabled = false; trial.Enabled = selected != null;
             status.Text = "已停止，未授予操作权。";
         }
 
         private void Stop()
         {
+            privacyStop.Dispose();
+            if (lease != null) { lease.Dispose(); lease = null; }
+            if (approvalStop != null) { approvalStop.Cancel(); approvalStop.Dispose(); approvalStop = null; }
             var session = running; running = null;
             if (session != null) session.Cancel();
+        }
+
+        private void RevokePreview(GrantLease expected)
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) { BeginInvoke(new Action(() => RevokePreview(expected))); return; }
+            if (lease != expected) return;
+            ResetView();
+            status.Text = "当前绑定已撤销。";
         }
 
         private void Start(bool activate)
@@ -157,11 +175,23 @@ namespace IMHelper.Extensions
             }
             if (scope.Synthetic || package.Permissions.Any(permission => permission != "read"))
                 throw new InvalidDataException("当前发布策略只允许只读包，禁止写入、截图、联网和打开会话");
-            if (!SidebarObserver.Confirm(this, package, activate ? "登记该版本并持续观察至禁用或暂停？" : "仅试读一次？") ||
-                scope.Stop.IsCancellationRequested || IsDisposed) return;
+            var privacy = scope.PrivacyToken(package.Id);
+            privacy.ThrowIfCancellationRequested();
+            var approval = new GrantScope(package.Id, scope.Account);
+            var last = grants.Read(approval);
+            var hint = last == null ? "尚无本账号审批缓存。" : last.Digest == package.Digest ? "此版本上次获批，仍需重新确认。" : "版本已变化。";
+            if (!SidebarObserver.Confirm(this, package, hint + "\n" + (activate ? "登记该版本并持续观察至禁用或暂停？" : "仅试读一次？")) ||
+                !scope.CanAccess(package.Id) || privacy.IsCancellationRequested || IsDisposed) return;
+            var exact = new GrantScope(package.Id, scope.Account, scope.Contact, scope.Group);
+            approvalStop = new CancellationTokenSource();
+            var expected = grants.Bind(exact, approvalStop.Cancel);
+            lease = expected;
+            privacyStop = privacy.Register(() => RevokePreview(expected));
+            if (lease != expected || privacy.IsCancellationRequested) { ResetView(); return; }
+            if (activate) expected.Commit(() => grants.Remember(approval, package.Digest));
             Audit.Write("plugin_approved actor=local policy=observe-v1 digest=" + package.Digest.Substring(0, 12) + " trial=" + !activate);
             trial.Enabled = false;
-            running = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop);
+            running = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop, privacy, approvalStop.Token);
             Observe(package, running, activate);
         }
 
@@ -177,8 +207,10 @@ namespace IMHelper.Extensions
                 do
                 {
                     var windows = await Task.Run(() => source.Read(token), token);
-                    if (token.IsCancellationRequested || IsDisposed || running != session) return;
-                    if (activate && !registered) { catalog.Install(package); RefreshList(); registered = true; }
+                    if (token.IsCancellationRequested || IsDisposed || running != session || !scope.CanAccess(package.Id)) return;
+                    windows = windows.Where(item => item.Chat.account == scope.Account && item.Chat.conversation == scope.Contact &&
+                        item.Chat.group == scope.Group).ToArray();
+                    if (activate && !registered) { lease.Commit(() => catalog.Install(package)); RefreshList(); registered = true; }
                     output.Text = String.Join("\r\n\r\n", windows.Select(item => Preview.Describe(item.Chat, false)));
                     summary = "v1\r\n" + String.Join("\r\n", windows.Select(item => Preview.Describe(item.Chat, true)));
                     status.Text = (activate ? "只读观察中" : "试运行完成") + " · 匹配窗口 " + windows.Length + "；内容仅本地预览。";
@@ -202,8 +234,8 @@ namespace IMHelper.Extensions
         {
             var preview = summary;
             if (MessageBox.Show(this, preview, "仅导出以下脱敏诊断到 logs？", MessageBoxButtons.YesNo) != DialogResult.Yes ||
-                IsDisposed || scope.Stop.IsCancellationRequested || !export.Enabled) return;
-            File.WriteAllText(Path.Combine(Audit.Root, "logs", "plugin-preview.txt"), preview);
+                IsDisposed || selected == null || !scope.CanAccess(selected.Id) || !export.Enabled || preview != summary) return;
+            lease.Commit(() => File.WriteAllText(Path.Combine(Audit.Root, "logs", "plugin-preview.txt"), preview));
             status.Text = "已导出 logs/plugin-preview.txt";
         }
 

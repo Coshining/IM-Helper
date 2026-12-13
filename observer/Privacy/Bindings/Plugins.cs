@@ -13,6 +13,7 @@ namespace IMHelper.App
         partial void BindPluginsPrivacy(IPrivacyRegistration registry)
         {
             registry.Register(new PluginCleaner(pluginGrants), new PluginInventory(pluginGrants));
+            RegisterPrivacyDrain(PrivacyModule.Plugins, RevokePluginsPrivacy);
         }
 
         internal bool RevokePluginsPrivacy(PrivacyTarget target)

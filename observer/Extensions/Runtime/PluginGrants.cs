@@ -154,11 +154,36 @@ namespace IMHelper.Extensions
     internal sealed class GrantLease : IDisposable
     {
         internal readonly GrantScope Scope;
+        private readonly object sync = new object();
+        private bool closed;
         private readonly Action<GrantLease> release;
         private readonly Action revoke;
         internal GrantLease(GrantScope scope, Action revoke, Action<GrantLease> release)
         { Scope = scope; this.revoke = revoke; this.release = release; }
-        internal void Revoke() { revoke(); Dispose(); }
-        public void Dispose() { release(this); }
+        internal void Commit(Action write)
+        {
+            lock (sync)
+            {
+                if (closed) throw new OperationCanceledException();
+                write();
+            }
+        }
+
+        internal void Revoke()
+        {
+            lock (sync)
+            {
+                if (closed) return;
+                revoke();
+                closed = true;
+            }
+            release(this);
+        }
+
+        public void Dispose()
+        {
+            lock (sync) closed = true;
+            release(this);
+        }
     }
 }

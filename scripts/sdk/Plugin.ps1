@@ -32,7 +32,8 @@ try {
     Record 'start'
     if ($Action -eq 'Privacy') {
         $interfaces = @('DesktopRegistration','PrivacyTarget','PrivacyRegistry','IPrivacyCleaner') | ForEach-Object { "observer/Privacy/$_.cs" }
-        $sources = $interfaces + @('observer/Privacy/Bindings/Plugins.cs','observer/Extensions/Runtime/PluginGrants.cs','sdk/checks/Privacy.cs')
+        $sources = $interfaces + @('observer/App/Privacy/Revocation.cs','observer/Privacy/Bindings/Plugins.cs',
+            'observer/Extensions/Runtime/PluginGrants.cs','sdk/checks/Privacy.cs')
         Compile 'Privacy.exe' (Sources $sources) @('/target:exe','/define:IMHELPER_APP,SDK_PRIVACY')
         & "$bin/Privacy.exe"
         if ($LASTEXITCODE) { throw 'Synthetic privacy checks failed' }

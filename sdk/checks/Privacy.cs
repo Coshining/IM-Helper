@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using IMHelper.Extensions;
 using IMHelper.Privacy;
 
@@ -40,6 +41,8 @@ namespace IMHelper.App
             var modules = new DesktopModules(grants);
             var registry = new PrivacyRegistry();
             modules.BindPrivacy(registry);
+            foreach (PrivacyModule module in Enum.GetValues(typeof(PrivacyModule)))
+                if (module != PrivacyModule.Plugins) modules.RegisterPrivacyDrain(module, target => true);
             var pair = registry.Find(PrivacyModule.Plugins);
             Expect(pair != null && !Directory.Exists(folder), "register");
             var account = PrivacyTarget.ForAccount("one", "A");
@@ -49,7 +52,9 @@ namespace IMHelper.App
             Expect(!pair.Cleaner.Supports(session) && pair.Inventory.Read(session) == null, "session");
             var empty = pair.Inventory.Read(account);
             Expect(empty.Revision != Guid.Empty && empty.Artifacts.Count == 0, "empty");
-            foreach (var target in others.Concat(new[] { account, plugin }))
+            grants.Remember(PluginInventory.Scope(plugin), new string('a', 64));
+            var pluginFile = Directory.GetFiles(folder).Single();
+            foreach (var target in others.Concat(new[] { account }))
                 grants.Remember(PluginInventory.Scope(target), new string('a', 64));
             var before = pair.Inventory.Read(account);
             var fresh = new PluginInventory(new PluginGrants(folder));
@@ -61,14 +66,6 @@ namespace IMHelper.App
             var forged = new CleanupInventory(account, PrivacyModule.Plugins, current.Revision,
                 new[] { new OwnedArtifact(others[1], ArtifactKind.AuthorizationCache, current.Artifacts[0].Id) }, new CloudRecord[0]);
             Reject(() => pair.Cleaner.Clean(Context(forged)));
-            var pluginFile = Directory.GetFiles(folder).Single(path => {
-                var testFolder = folder + "-check";
-                Directory.CreateDirectory(testFolder);
-                string copy = Path.Combine(testFolder, Path.GetFileName(path));
-                File.Copy(path, copy);
-                bool found = new PluginGrants(testFolder).Read(PluginInventory.Scope(plugin)) != null;
-                File.Delete(copy); Directory.Delete(testFolder); return found;
-            });
             byte[] original = File.ReadAllBytes(pluginFile);
             File.WriteAllBytes(pluginFile, new byte[] { 1, 2 });
             Expect(pair.Inventory.Read(plugin) == null, "corrupt");
@@ -81,14 +78,31 @@ namespace IMHelper.App
                 int slot = index;
                 grants.Bind(PluginInventory.Scope(bindings[index]), () => flags[slot]++);
             }
-            Expect(modules.RevokePluginsPrivacy(session) && flags.SequenceEqual(new[] { 1, 1, 0, 0, 0, 0, 0 }), "session.revoke");
+            var revoked = grants.Bind(PluginInventory.Scope(session), () => { });
+            Expect(modules.DrainPrivacy(session) && flags.SequenceEqual(new[] { 1, 1, 0, 0, 0, 0, 0 }), "session.revoke");
+            Reject(() => revoked.Commit(() => { }));
             Reject(() => grants.Bind(PluginInventory.Scope(session), () => { }));
-            Expect(modules.RevokePluginsPrivacy(account) && flags.SequenceEqual(new[] { 1, 1, 1, 0, 0, 0, 1 }), "account.revoke");
+            Expect(modules.DrainPrivacy(account) && flags.SequenceEqual(new[] { 1, 1, 1, 0, 0, 0, 1 }), "account.revoke");
             pair.Cleaner.Clean(Context(current)); pair.Cleaner.Clean(Context(current));
             Expect(fresh.Read(account).Artifacts.Count == 0 && fresh.Read(plugin).Artifacts.Count == 1, "account.clear");
-            Expect(modules.RevokePluginsPrivacy(plugin) && flags.SequenceEqual(new[] { 1, 1, 1, 0, 0, 1, 1 }), "plugin.revoke");
+            Expect(modules.DrainPrivacy(plugin) && flags.SequenceEqual(new[] { 1, 1, 1, 0, 0, 1, 1 }), "plugin.revoke");
             pair.Cleaner.Clean(Context(pair.Inventory.Read(plugin)));
             Expect(fresh.Read(plugin).Artifacts.Count == 0 && others.All(target => fresh.Read(target).Artifacts.Count == 1), "plugin.clear");
+            int attempts = 0;
+            grants.Bind(PluginInventory.Scope(bindings[3]), () => { if (++attempts == 1) throw new IOException(); });
+            Expect(!modules.DrainPrivacy(bindings[3]) && modules.DrainPrivacy(bindings[3]) && attempts == 2, "retry");
+            using (var entered = new ManualResetEventSlim())
+            using (var release = new ManualResetEventSlim())
+            {
+                var lease = grants.Bind(PluginInventory.Scope(bindings[4]), () => { });
+                var writer = Task.Run(() => lease.Commit(() => { entered.Set(); release.Wait(3000); }));
+                Expect(entered.Wait(2000), "writer.start");
+                var drain = Task.Run(() => modules.DrainPrivacy(bindings[4]));
+                Expect(!drain.Wait(100), "writer.drain");
+                release.Set();
+                Expect(writer.Wait(2000) && drain.Wait(2000) && drain.Result, "writer.finish");
+                Reject(() => lease.Commit(() => { }));
+            }
         }
 
         private static void Main()
