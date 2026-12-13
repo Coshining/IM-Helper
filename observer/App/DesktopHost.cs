@@ -153,7 +153,8 @@ namespace IMHelper.App
             int mode = Console.Mode.SelectedIndex;
             session = new CancellationTokenSource();
             scope = mode == 0 ? new DesktopScope("演练账号", "小林", false, true, session.Token) :
-                new DesktopScope(Console.Account.Text.Trim(), Console.Contact.Text.Trim(), Console.Group.Checked, false, session.Token, handle);
+                new DesktopScope(Console.Account.Text.Trim(), Console.Contact.Text.Trim(), Console.Group.Checked, false,
+                    session.Token, handle, selection == null ? null : selection.Proof);
             Console.Bind(scope);
             if (mode == 0) { sample = -1; Sample(false); }
             if (mode >= 2)
@@ -201,6 +202,7 @@ namespace IMHelper.App
             if (observer != null)
             {
                 var frame = observer.Current;
+                if (selection != null) frame = null;
                 if (frame != null && Console.AssistantOnly && !AssistantTarget.Valid(scope, frame)) frame = null;
                 if (frame != null && revoked != null && (frame == revoked ||
                     (frame.Identity != null && revoked.Identity != null && frame.Identity.Plugin == revoked.Identity.Plugin &&

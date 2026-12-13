@@ -120,6 +120,11 @@ namespace IMHelper.App
             settings.Enabled = value == null;
             Consent.Checked = false;
             if (value == null) return;
+            if (AssistantOnly || value.AuthorizedWindow != IntPtr.Zero)
+            {
+                if (modules.Pages.ContainsKey("微信设备")) Tabs.TabPages.Add(new TabPage("微信设备") { BackColor = Color.White });
+                return;
+            }
             if (Mode.SelectedIndex != 1)
             {
                 Session.Text = value.Synthetic ? "会话演练" : "当前会话";

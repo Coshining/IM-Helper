@@ -7,20 +7,42 @@ using IMHelper.Replies;
 
 namespace IMHelper.App
 {
+    internal sealed class WindowProof
+    {
+        internal readonly IntPtr Handle;
+        internal readonly int Pid, ThreadId;
+        internal readonly long ProcessStart, Generation;
+        internal readonly CancellationToken Lost;
+        internal readonly Func<bool> Valid;
+
+        internal WindowProof(IntPtr handle, int pid, int threadId, long processStart, long generation,
+            CancellationToken lost, Func<bool> valid)
+        {
+            Handle = handle; Pid = pid; ThreadId = threadId; ProcessStart = processStart;
+            Generation = generation; Lost = lost; Valid = valid;
+        }
+    }
+
     internal sealed class DesktopScope
     {
         internal readonly string Account, Contact;
         internal readonly bool Group, Synthetic;
         internal readonly CancellationToken Stop;
         internal readonly IntPtr AuthorizedWindow;
+        internal readonly WindowProof SelectedWindow;
         internal DesktopScope(string account, string contact, bool group, bool synthetic, CancellationToken stop)
             : this(account, contact, group, synthetic, stop, IntPtr.Zero) { }
 
         internal DesktopScope(string account, string contact, bool group, bool synthetic, CancellationToken stop,
             IntPtr authorizedWindow)
+            : this(account, contact, group, synthetic, stop, authorizedWindow, null) { }
+
+        internal DesktopScope(string account, string contact, bool group, bool synthetic, CancellationToken stop,
+            IntPtr authorizedWindow, WindowProof selectedWindow)
         {
             Account = account; Contact = contact; Group = group; Synthetic = synthetic; Stop = stop;
             AuthorizedWindow = authorizedWindow;
+            SelectedWindow = selectedWindow;
         }
     }
 

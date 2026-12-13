@@ -90,6 +90,9 @@ namespace IMHelper.App
         private readonly Func<bool> same;
         private readonly WindowLifetime lifetime;
         private readonly IntPtr selected;
+        private readonly System.Threading.CancellationTokenSource lostToken = new System.Threading.CancellationTokenSource();
+        private static long generation;
+        internal WindowProof Proof { get; private set; }
         private IntPtr hook;
         private volatile bool lost;
 
@@ -106,6 +109,8 @@ namespace IMHelper.App
             hook = SetWinEventHook(3, 3, IntPtr.Zero, callback, 0, 0, 0);
             lifetime = new WindowLifetime(target);
             same = () => hook != IntPtr.Zero && lifetime.Active && WindowLifetime.SameProcess(target);
+            Proof = new WindowProof(selected, target.Pid, target.ThreadId, target.ProcessStart,
+                System.Threading.Interlocked.Increment(ref generation), lostToken.Token, () => Valid);
         }
 
         internal static Selection Capture(IntPtr selected)
@@ -118,26 +123,34 @@ namespace IMHelper.App
             {
                 if (process.ProcessName != "Weixin" || process.MainModule.FileVersionInfo.FileVersion != "4.2.1.11" ||
                     Desktop.GetForegroundWindow() != selected) return null;
-                var target = new Target(selected, pid, Kind.Chat, "文件传输助手", process.StartTime.ToUniversalTime().Ticks, thread);
+                var target = new Target(selected, pid, Kind.Unknown, null, process.StartTime.ToUniversalTime().Ticks, thread);
                 var selection = new Selection(target);
                 if (selection.Valid) return selection;
                 selection.Dispose(); return null;
             }
         }
 
-        internal void Changed(IntPtr window) { if (window != selected) lost = true; }
+        private void Revoke()
+        {
+            if (lost) return;
+            lost = true;
+            try { lostToken.Cancel(); }
+            catch (AggregateException) { Audit.Write("selection_cancel_failed"); }
+        }
+
+        internal void Changed(IntPtr window) { if (window != selected) Revoke(); }
         internal bool Valid
         {
             get
             {
-                if (!lost && (foreground() != selected || !same() || foreground() != selected)) lost = true;
+                if (!lost && (foreground() != selected || !same() || foreground() != selected)) Revoke();
                 return !lost;
             }
         }
 
         public void Dispose()
         {
-            lost = true;
+            Revoke(); lostToken.Dispose();
             if (hook != IntPtr.Zero) { UnhookWinEvent(hook); hook = IntPtr.Zero; }
             if (lifetime != null) lifetime.Dispose();
             GC.KeepAlive(callback);
