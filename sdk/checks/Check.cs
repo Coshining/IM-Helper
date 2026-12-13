@@ -1,0 +1,41 @@
+using System;
+using System.IO;
+using IMHelper.Extensions.V1;
+
+internal static partial class Check
+{
+    private static void Require(bool ok, string sample)
+    {
+        if (!ok) throw new InvalidDataException(sample);
+    }
+
+    private static void Reject(Action action, string field)
+    {
+        try { action(); }
+        catch (InvalidDataException error) { Require(error.Message == field, error.Message); return; }
+        throw new InvalidDataException("应拒绝 " + field);
+    }
+
+    private static void Protocol()
+    {
+        string line = Rpc.Frame(1, "initialize", new Hello { instance = "模拟\n\"😊", protocol = 1, grants = new[] { "observe" } });
+        Require(((Hello)Rpc.Parse(line).Payload).instance == "模拟\n\"😊", "params.instance");
+        Reject(() => Rpc.Parse(line.Replace("\"protocol\":1", "\"protocol\":2")), "params.protocol");
+        Reject(() => Rpc.Parse(line.Replace("\"protocol\":1", "\"protocol\":1,\"protocol\":1")), "frame.key");
+        Reject(() => Rpc.Parse(line.Replace("\"grants\"", "\"extra\":false,\"grants\"")), "params.additionalProperties");
+        Reject(() => Rpc.Parse(line.Replace("\"observe\"", "true")), "params.grants[0]");
+        Console.WriteLine("01 协议与字段校验通过");
+    }
+
+    private static int Main(string[] args)
+    {
+        try
+        {
+            Protocol();
+            return 0;
+        }
+        catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); }
+        catch (Exception error) { Console.Error.WriteLine(error.GetType().Name); }
+        return 1;
+    }
+}
