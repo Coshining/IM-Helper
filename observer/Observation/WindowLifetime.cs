@@ -12,13 +12,15 @@ internal sealed class WindowLifetime : IDisposable
     private static extern bool UnhookWinEvent(IntPtr hook);
 
     private readonly Target target;
+    private readonly Action lost;
     private readonly WinEvent callback;
     private IntPtr registration;
     private volatile bool retired;
 
-    internal WindowLifetime(Target target)
+    internal WindowLifetime(Target target, Action lost = null)
     {
         this.target = target;
+        this.lost = lost;
         if (target.ProcessStart == 0 || target.ThreadId == 0) return;
         callback = OnWindowEvent;
         registration = SetWinEventHook(0x8000, 0x8001, IntPtr.Zero, callback, target.Pid, target.ThreadId, 0);
@@ -26,7 +28,9 @@ internal sealed class WindowLifetime : IDisposable
 
     private void OnWindowEvent(IntPtr hook, uint code, IntPtr window, int objectId, int childId, uint thread, uint time)
     {
-        if (window == target.Handle && objectId == 0 && childId == 0) retired = true;
+        if (retired || window != target.Handle || objectId != 0 || childId != 0) return;
+        retired = true;
+        if (lost != null) lost();
     }
 
     internal static bool SameProcess(Target target)
