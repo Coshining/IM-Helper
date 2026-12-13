@@ -5,6 +5,20 @@ using System.IO;
 
 namespace IMHelper.Memory
 {
+    public sealed class ExportView
+    {
+        public readonly string Title;
+        public readonly HistoryView History;
+        public readonly ProfileEntry[] Profile;
+
+        internal ExportView(Archive archive)
+        {
+            Title = archive.Title;
+            History = new HistoryView(archive);
+            Profile = archive.Profile();
+        }
+    }
+
     public sealed partial class MemoryService : IDisposable
     {
         readonly object gate = new object();
@@ -177,6 +191,17 @@ namespace IMHelper.Memory
                 Validate(binding);
                 if (!binding.Persistent) throw new InvalidOperationException("临时档不可导出");
                 return vault.Protect(binding.Key, Load(binding));
+            }
+        }
+
+        public ExportView InspectExport(ChatScope scope, string localId, byte[] encrypted)
+        {
+            lock (gate)
+            {
+                EnsureOpen();
+                var archive = vault.Unprotect(scope.Key(localId), encrypted);
+                archive.Purge(clock());
+                return new ExportView(archive);
             }
         }
 

@@ -59,6 +59,11 @@ namespace IMHelper.Memory
             byte[] encrypted;
             try { encrypted = File.ReadAllBytes(Location(key)); }
             catch (FileNotFoundException) { return null; }
+            return Unprotect(key, encrypted);
+        }
+
+        internal Archive Unprotect(string key, byte[] encrypted)
+        {
             var bytes = ProtectedData.Unprotect(encrypted, Entropy(key), DataProtectionScope.CurrentUser);
             try
             {

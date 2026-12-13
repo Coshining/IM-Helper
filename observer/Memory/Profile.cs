@@ -62,6 +62,13 @@ namespace IMHelper.Memory
     {
         [DataMember] internal List<MemoryItem> Items = new List<MemoryItem>();
 
+        internal ProfileEntry[] Profile()
+        {
+            var conflicts = Conflicts();
+            var sources = Rows.ToDictionary(row => row.Id);
+            return Items.Select(item => new ProfileEntry(item, sources, conflicts.Contains(item.Id))).ToArray();
+        }
+
         internal HashSet<Guid> Conflicts()
         {
             var groups = Items.Where(item => !item.Disabled &&
@@ -76,13 +83,7 @@ namespace IMHelper.Memory
     {
         public ProfileEntry[] ReadProfile(Binding binding)
         {
-            lock (gate)
-            {
-                var data = Load(binding);
-                var conflicts = data.Conflicts();
-                var sources = data.Rows.ToDictionary(row => row.Id);
-                return data.Items.Select(item => new ProfileEntry(item, sources, conflicts.Contains(item.Id))).ToArray();
-            }
+            lock (gate) return Load(binding).Profile();
         }
 
         public Guid Remember(Binding binding, MemoryKind kind, string topic, string content,

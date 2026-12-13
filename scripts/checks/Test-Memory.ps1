@@ -168,7 +168,15 @@ static class MemoryChecks
             service.Remember(chat,MemoryKind.Inference,"时段","上午",new[]{snapshot.Turn[3].Id});
             service.Remember(chat,MemoryKind.Note,"备注","独立保存");
             Check(service.ReadProfile(chat).First().Item.Expires == now.AddDays(30),"review date");
+            var bytes = service.ExportEncrypted(chat);
+            var exported = service.InspectExport(direct,chat.LocalId,bytes);
+            Check(exported.Profile.Length == 2 && exported.History.Messages.Length == 28,"read export");
+            bool denied = false;
+            try { service.InspectExport(direct,other.LocalId,bytes); }
+            catch (CryptographicException) { denied = true; }
+            Check(denied,"export scope");
             now = now.AddDays(30);
+            Check(service.InspectExport(direct,chat.LocalId,bytes).Profile.Length == 1,"expired export");
             Check(service.ReadProfile(chat).Single().Item.Kind == MemoryKind.Note,"note retained");
             var group = service.Bind(second,new ChatScope("demo","account-a",ChatKind.Group),"合成","profile");
             service.Merge(group,Capture.Baseline,true,new Observation(Direction.Peer,"询问","甲"),new Observation(Direction.Peer,"询问","乙"));
@@ -234,9 +242,7 @@ try {
     Set-Content -LiteralPath $entry -Value $checks -Encoding UTF8
     $source = Join-Path $root 'observer/Memory'
     $files = @($entry)
-    if (Test-Path -LiteralPath $source) {
-        $files += @(Get-ChildItem -LiteralPath $source -Filter '*.cs' -File -Recurse | ForEach-Object FullName)
-    }
+    $files += @(Get-ChildItem -LiteralPath $source -Filter '*.cs' -File -Recurse | ForEach-Object FullName)
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     & $compiler /nologo /codepage:65001 /langversion:5 /platform:x64 /warnaserror "/out:$exe" @files
     if ($LASTEXITCODE) { throw 'Memory build failed' }
