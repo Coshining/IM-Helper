@@ -61,6 +61,7 @@ try {
     [IO.File]::WriteAllText("$out/Watch.cs",(Source 'observer/Watch.cs').Replace('DateTime.UtcNow','ReplayClock.UtcNow'))
     $files = @($common | Where-Object { (Split-Path -Leaf $_) -ne 'WindowLifetime.cs' })
     $files += @("$out/Host.cs","$out/Watch.cs","$out/Safe.cs",(Join-Path $root 'observer/Checks/Replay/ObservationReplay.cs'),
+        (Join-Path $root 'observer/Checks/Replay/DailyReplay.cs'),
         (Join-Path $root 'observer/Checks/StateChecks.cs'))
     $life = Source 'observer/Observation/WindowLifetime.cs'
     $start = $life.IndexOf('[DllImport(')

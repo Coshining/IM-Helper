@@ -173,6 +173,7 @@ internal static class ObservationReplay
         Recognizer.Frames[1] = ReadOnlyChecks.View("A", "x");
         Recognizer.Frames[2] = ReadOnlyChecks.View("A", "x", "x");
         Recognizer.Frames[3] = ReadOnlyChecks.View("B", "y");
+        DailyReplay.Run(surface);
         FocusRoundTrip(surface);
         OnResolve = delegate { };
         MissingNotification(surface);
