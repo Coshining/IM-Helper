@@ -18,7 +18,8 @@ Report "start ps=$($PSVersionTable.PSVersion)"
 Push-Location -LiteralPath $out
 try {
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    $files = @(Get-ChildItem -LiteralPath (Join-Path $root 'observer/Privacy') -Recurse -File -Filter '*.cs' | ForEach-Object FullName)
+    $files = @(Get-ChildItem -LiteralPath (Join-Path $root 'observer/Privacy') -Recurse -File -Filter '*.cs' |
+        Where-Object { $_.FullName -notmatch '[\\/]Bindings[\\/]' } | ForEach-Object FullName)
     $target = '/target:library'
     $binary = Join-Path $out 'Privacy.dll'
     if (!$BuildOnly) {
@@ -26,7 +27,7 @@ try {
         $binary = Join-Path $out 'PrivacyChecks.exe'
         $files += @(Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.cs' | ForEach-Object FullName)
     }
-    & $compiler /nologo /platform:x64 /langversion:5 /warnaserror /codepage:65001 $target "/out:$binary" @files
+    & $compiler /nologo /platform:x64 /langversion:5 /warnaserror /codepage:65001 /define:IMHELPER_APP $target "/out:$binary" @files
     if ($LASTEXITCODE) { throw 'Privacy build failed' }
     Report 'built'
     if (!$BuildOnly) {
