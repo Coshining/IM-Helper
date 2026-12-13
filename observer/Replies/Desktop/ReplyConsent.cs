@@ -44,7 +44,7 @@ namespace IMHelper.Replies
             FlowLayoutPanel panel = null;
             if (managedScope != null)
             {
-                Text = "托管专用联网授权  ·  仅此私聊";
+                Text = "托管专用联网授权  ·  仅此会话";
                 ClientSize = new Size(740, 690);
                 Allow.Text = "我已核对范围、接收方和费用，单独授权托管联网生成。接管或暂停可撤销。";
                 Submit.Text = "授权托管生成 30 分钟";

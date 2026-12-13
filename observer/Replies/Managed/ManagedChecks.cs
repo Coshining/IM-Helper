@@ -85,7 +85,7 @@ namespace IMHelper.Replies.Checks
             {
                 Assert(notice.Contains(scope.Contact) && notice.Contains(scope.Account) && notice.Contains("30 分钟") &&
                     dialog.Request.Text == plan.Payload && !dialog.Submit.Enabled && plan.EstimatedYuan > 0 &&
-                    plan.Data == ReplyData.Messages && plan.Settings.Endpoint.Contains(".invalid"), "preview");
+                    plan.Data == (ReplyData.Messages | ReplyData.Evidence) && plan.Settings.Endpoint.Contains(".invalid"), "preview");
             }
             return Task.FromResult(allowed);
         }
@@ -105,6 +105,7 @@ namespace IMHelper.Replies.Checks
             store.Configure(settings, "fake-only");
             var service = new CloudReplyService(store, Post);
             var adapter = new DesktopReplies(Supply, account => service, Prompt, TimeSpan.FromMinutes(1));
+            adapter.RoundProof = turn => new ManagedRoundProof(turn.Identity, turn.View.Rows[1].Text, false, false, true);
             var demo = new DesktopScope("demo", "alpha", false, true, stop.Token);
             var first = Wait(adapter.GenerateManagedAsync(Turn(1, "你好", demo)));
             var other = Wait(adapter.GenerateManagedAsync(Turn(2, "谢谢", demo)));

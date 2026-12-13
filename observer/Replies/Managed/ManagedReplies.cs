@@ -30,7 +30,7 @@ namespace IMHelper.App
 
         private string Evidence(DesktopTurn turn)
         {
-            return turn.Scope.Group ? null : ManagedGrant.Fingerprint(Context(turn, null));
+            return turn.Scope.Group || Knowledge != null ? null : ManagedGrant.Fingerprint(Context(turn, null));
         }
 
         public async Task<bool> AuthorizeManagedAsync(DesktopTurn turn, IWin32Window owner)
@@ -48,11 +48,14 @@ namespace IMHelper.App
                     try
                     {
                         var service = create(identity.Account);
-                        var plan = service.Preview(Minimal("早上好呀！！！"));
+                        var example = Minimal("周六开门吗？");
+                        example.Evidence = new[] { new ReplyEvidence("演示门店", "v1", "营业时间", "周六上午十点开门。") };
+                        var plan = service.Preview(example);
                         if (plan.Status != ReplyStatus.Ready) return false;
                         string evidence = Evidence(turn);
-                        string notice = "私聊：" + identity.Plugin + " / " + identity.Account + " → " + identity.Contact +
-                            "\n只发给下列模型服务商。仅新问候、致谢的单条文本，示例如下；不上传历史、画像或证据。" +
+                        string notice = (identity.Group ? "群聊（仅真实直接提及，回复全群可见）：" : "私聊：") +
+                            identity.Plugin + " / " + identity.Account + " → " + identity.Contact +
+                            "\n仅向下列服务商提供单条问候、致谢或普通问答及获准的依据。群内仅用本群公开资料。下方为虚构样例。" +
                             "\n30 分钟内至多 10 次，每分钟至多 2 次。示例总预留 " + ReplyConsent.Yuan(10 * plan.EstimatedYuan) +
                             "，每次另核预算。仅授权生成，不授予发送权。";
                         if (pending.IsCancellationRequested || !turn.Verified ||
@@ -100,16 +103,18 @@ namespace IMHelper.App
         public async Task<Suggestions> GenerateManagedAsync(DesktopTurn turn)
         {
             var elapsed = Stopwatch.StartNew();
-            if (turn == null || turn.Scope == null || turn.Scope.Group || turn.Baseline || turn.Stop.IsCancellationRequested ||
+            if (turn == null || turn.Scope == null || turn.Baseline || turn.Stop.IsCancellationRequested ||
                 turn.Scope.Stop.IsCancellationRequested || turn.View == null || turn.View.Rows == null || turn.View.Rows.Length == 0)
-                return ReplyDisplay.Empty("群聊、基线或已失效轮次不能托管生成。");
+                return ReplyDisplay.Empty("基线或已失效轮次不能托管生成。");
             var rows = turn.View.Rows;
             if (rows.Last() == null || rows.Last().Own) return ReplyDisplay.Empty("没有待回复的来信。");
             if (turn.Scope.Synthetic) return DemoConversation.Suggest(turn, null);
-            if (!ManagedGrant.Allowed(rows.Last().Text) || (rows.Length > 1 && (rows[rows.Length - 2] == null || !rows[rows.Length - 2].Own)))
-                return ReplyDisplay.Empty("仅支持单条新问候或致谢；连续来信及其他事项需本人处理。");
             var active = FindGrant(turn);
             if (active == null || !IsManagedCurrent(turn)) return ReplyDisplay.Empty("托管联网授权缺失、失效或依据已变化。");
+            ManagedInput input;
+            try { input = Inspect(turn); }
+            catch (Exception) { input = null; }
+            if (input == null) return ReplyDisplay.Empty("缺少整轮核验、直接提及或有效依据，请本人处理。");
             if (!active.Start(turn)) return ReplyDisplay.Empty("重复、旧轮次、并发或已达到托管额度。");
             try
             {
@@ -120,18 +125,28 @@ namespace IMHelper.App
                     if (remaining <= TimeSpan.Zero) return ReplyDisplay.Empty(ReplyDisplay.Reason(ReplyStatus.Timeout));
                     pending.CancelAfter(remaining);
                     var stop = pending.Token;
-                    var plan = active.Service.Preview(Minimal(rows.Last().Text));
+                    var plan = active.Service.Preview(input.Request());
                     if (plan.Status != ReplyStatus.Ready) return ReplyDisplay.Empty(ReplyDisplay.Reason(plan.Status));
-                    if (plan.Revision != active.Configuration || !active.SameRound(turn) || stop.IsCancellationRequested)
+                    var fresh = Inspect(turn);
+                    if (fresh == null || input.Stamp(null) != fresh.Stamp(null) || plan.Revision != active.Configuration ||
+                        !active.SameRound(turn) || stop.IsCancellationRequested)
                         return ReplyDisplay.Empty("托管授权或配置已失效。");
-                    var result = await active.Service.GenerateAsync(plan, ReplyData.Messages,
+                    var result = await active.Service.GenerateAsync(plan, plan.Data,
                         () => !stop.IsCancellationRequested && elapsed.ElapsedMilliseconds < 15000, stop);
                     if (stop.IsCancellationRequested || active != FindGrant(turn) || !active.SameRound(turn) || !IsManagedCurrent(turn) ||
                         elapsed.ElapsedMilliseconds >= 15000) return ReplyDisplay.Empty("托管超时、撤销或依据已变化。");
                     if (result.Status != ReplyStatus.Success) return ReplyDisplay.Show(result);
                     if (result.Decision != ReplyDecision.Review || result.Risk != "无" || !result.ChargeYuan.HasValue)
                         return ReplyDisplay.Empty("存在风险、需本人判断或费用待核，已停止托管生成。");
-                    return ReplyDisplay.Show(result);
+                    if (!input.Supports(result)) return ReplyDisplay.Empty("模型候选无法与本轮授权证据绑定，请本人处理。");
+                    var shown = ReplyDisplay.Show(result);
+                    active.Receipt = input.Stamp(shown.First);
+                    if (!RecheckManaged(turn, shown.First) || stop.IsCancellationRequested || elapsed.ElapsedMilliseconds >= 15000)
+                    {
+                        active.Receipt = null;
+                        return ReplyDisplay.Empty("来源、权限或轮次变化，请本人处理。");
+                    }
+                    return shown;
                 }
             }
             catch (Exception) { return ReplyDisplay.Empty("托管生成失败，请本人核查。"); }

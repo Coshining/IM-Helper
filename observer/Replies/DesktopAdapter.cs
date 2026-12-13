@@ -17,6 +17,8 @@ namespace IMHelper.App
             var adapter = new DesktopReplies(Enrich, account => new CloudReplyService(DesktopReplies.OpenStore(account)),
                 ReplyConsent.AskAsync);
             Replies = adapter;
+            adapter.RoundProof = turn => ManagedRound == null ? null : ManagedRound(turn);
+            adapter.Knowledge = (turn, question) => ManagedKnowledge == null ? null : ManagedKnowledge(turn, question);
             ContextInvalidated += adapter.InvalidateManaged;
             Pages.Add("模型与费用", scope => {
                 if (scope.Synthetic || scope.Stop.IsCancellationRequested) return Ui.Label("当前模式不访问云端配置。", 480);
