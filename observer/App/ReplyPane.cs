@@ -95,8 +95,10 @@ namespace IMHelper.App
             validate = null; choices = null; Buffer = null;
             busy = second = false;
             Title.Text = "等待核对当前会话";
-            Body.Clear(); Incoming.Text = Feedback.Text = Basis.Text = Limit.Text = "";
+            Body.Clear(); Body.ClearUndo(); Incoming.Text = Feedback.Text = Basis.Text = Limit.Text = "";
             Commands[DesktopAction.Confirm].Text = "确认发送";
+            Tone.SelectedIndex = -1;
+            Tone.Text = String.Empty;
             Tone.SelectedIndex = 0;
             RefreshButtons();
         }
@@ -127,7 +129,8 @@ namespace IMHelper.App
 
         private void Local(string text)
         {
-            if (Current.Scope.Synthetic && text == "周六开门吗？")
+            if (Current.Scope.Synthetic && text.Contains("周六") && text.Contains("开") &&
+                !text.Contains("订金") && !text.Contains("留位") && !text.Contains("退款"))
                 choices = new Suggestions("周六开门，上午十点到下午五点。", "周六营业时间是 10:00 至 17:00。",
                     "虚构门店 · 营业表 v1 / 周六", "仅演练");
             else if (text.Contains("订金") || text.Contains("退款"))
