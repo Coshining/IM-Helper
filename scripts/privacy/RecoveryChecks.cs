@@ -70,6 +70,26 @@ internal static partial class PrivacyChecks
     {
         var registry = new PrivacyRegistry();
         var revoker = new Revoker();
+        using (var release = new ManualResetEventSlim())
+        using (var coordinator = Open("slow-cancel", registry, revoker, 250))
+        {
+            var first = coordinator.AccessToken(Direct);
+            var second = coordinator.AccessToken(PrivacyTarget.ForGroup(Direct.PluginId, Direct.Account, Direct.Contact));
+            var unrelated = coordinator.AccessToken(Other);
+            var account = PrivacyTarget.ForAccount(Direct.PluginId, Direct.Account);
+            using (first.Register(() => release.Wait(4000)))
+            {
+                try
+                {
+                    var ticket = Confirm(coordinator, account);
+                    Check(ticket.Revocation == CleanupState.Failed && first.IsCancellationRequested && second.IsCancellationRequested &&
+                        !unrelated.IsCancellationRequested && !coordinator.CanAccess(Direct), "parallelCancel");
+                }
+                finally { release.Set(); }
+            }
+            coordinator.Recover();
+            Check(coordinator.GetTicket(account).Revocation == CleanupState.Verified, "cancelRecovered");
+        }
         var memory = Add(registry, PrivacyModule.Memory, ArtifactKind.Archive, Other);
         var decisions = Add(registry, PrivacyModule.Decisions, ArtifactKind.Archive, Direct);
         var context = Add(registry, PrivacyModule.Context, ArtifactKind.PrivateIndex, Direct);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -9,11 +10,35 @@ namespace IMHelper.Privacy
     {
         private readonly int milliseconds;
         private readonly Dictionary<int, Task> pending = new Dictionary<int, Task>();
+        private readonly Dictionary<CancellationTokenSource, Task<bool>> cancellations =
+            new Dictionary<CancellationTokenSource, Task<bool>>();
 
         internal Callbacks(int milliseconds)
         {
             if (milliseconds < 1) throw new ArgumentOutOfRangeException("milliseconds");
             this.milliseconds = milliseconds;
+        }
+
+        internal bool Cancel(CancellationTokenSource[] sources)
+        {
+            var tasks = sources.Select(source => {
+                Task<bool> pendingCancel;
+                if (cancellations.TryGetValue(source, out pendingCancel)) return pendingCancel;
+                var task = Task.Factory.StartNew(() => {
+                    try { source.Cancel(); return true; }
+                    catch (AggregateException) { return false; }
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                cancellations.Add(source, task);
+                return task;
+            }).ToArray();
+            if (!Task.WaitAll(tasks, milliseconds)) return false;
+            bool ok = true;
+            foreach (var source in sources)
+            {
+                ok &= cancellations[source].Result;
+                cancellations.Remove(source);
+            }
+            return ok;
         }
 
         internal CleanupFailure Invoke<T>(int slot, Func<CancellationToken, T> callback, out T result)

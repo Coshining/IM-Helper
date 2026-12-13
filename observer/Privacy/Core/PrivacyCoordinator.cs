@@ -117,14 +117,7 @@ namespace IMHelper.Privacy
             CancellationTokenSource[] affected;
             lock (gate) affected = tokens.Where(pair => target == null || target.Covers(pair.Key))
                 .Select(pair => pair.Value).ToArray();
-            bool ok = true;
-            foreach (var source in affected)
-            {
-                bool cancelled;
-                var outcome = calls.Invoke(-2, token => { source.Cancel(); return true; }, out cancelled);
-                if (outcome != CleanupFailure.None || !cancelled) ok = false;
-            }
-            return ok;
+            return calls.Cancel(affected);
         }
 
         private void Process(Obligation job)
