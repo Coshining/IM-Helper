@@ -43,16 +43,17 @@ function Build-Observer {
         $tree = Join-Path $bin ([Guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($tree)
         $zip = Join-Path $tree 'observer.zip'
-        & git archive --format=zip "--output=$zip" $commit -- observer
+        & git archive --format=zip "--output=$zip" $commit -- observer scripts/app
         if ($LASTEXITCODE) { throw 'Archive failed' }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tree)
         $output = Join-Path $tree 'Observer.exe'
+        $script:exe = $output
         Write-State "fixed=$commit"
     } else { Write-State 'source=worktree' }
     $sources = @(Get-ChildItem -Path (Join-Path $tree 'observer') -Filter '*.cs' -Recurse -File | ForEach-Object FullName)
     if ($Action -eq 'AppCheck') {
-        $sources += Join-Path $root 'scripts/app/DesktopCheck.cs'
+        $sources += Join-Path $tree 'scripts/app/DesktopCheck.cs'
         $refs += '/define:APP_CHECK'
     }
     $response = Join-Path $tree 'sources.rsp'
@@ -71,7 +72,7 @@ function Build-Observer {
 Push-Location $root
 try {
     Write-State 'request'
-    if ($Revision -and $Action -ne 'Build') { throw 'Revision supports only Build' }
+    if ($Revision -and $Action -notin 'Build','AppCheck') { throw 'Revision supports only Build or AppCheck' }
     $running = @(Get-Process -Name Observer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
     if ($Action -eq 'Status') { Write-State "running=$($running.Count) readers=$(Get-ReaderCount)"; return }
     if ($Action -eq 'Stop') {
