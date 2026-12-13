@@ -22,12 +22,7 @@ internal static class LifetimeCheck
             {
                 if (!life.Active) return 2;
                 form.Dispose();
-                var timer = Stopwatch.StartNew();
-                while (life.Active && timer.ElapsedMilliseconds < 2000)
-                {
-                    Application.DoEvents();
-                    Thread.Sleep(5);
-                }
+                Desktop.PollWindowEvents();
                 if (life.Active) return 3;
             }
         }

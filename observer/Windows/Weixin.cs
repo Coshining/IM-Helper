@@ -40,6 +40,17 @@ internal interface IUnreadSource
 
 internal sealed class Weixin : IWindowSource
 {
+    private readonly Target requested;
+
+    internal Weixin(Target requested = null) { this.requested = requested; }
+
+    internal Target Resolve()
+    {
+        if (requested == null) return null;
+        var matches = Discover().Where(window => window.Handle == requested.Handle).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
     internal static Kind Classify(string role, string caption)
     {
         if (role == "mmui::MainWindow") return Kind.Main;
@@ -52,6 +63,14 @@ internal sealed class Weixin : IWindowSource
     public List<Target> Discover()
     {
         var found = new List<Target>();
+        if (requested != null)
+        {
+            Desktop.PollWindowEvents();
+            if (WindowLifetime.SameProcess(requested))
+                Inspect(found, requested.Handle, requested.Pid, requested.ProcessStart, requested.ThreadId);
+            Desktop.PollWindowEvents();
+            return found;
+        }
         var clients = new Dictionary<int, long>();
         foreach (var client in Process.GetProcessesByName("Weixin"))
         using (client)
@@ -67,19 +86,23 @@ internal sealed class Weixin : IWindowSource
         Desktop.EnumWindows(delegate(IntPtr handle, IntPtr unused) {
             int pid;
             int thread = Desktop.GetWindowThreadProcessId(handle, out pid);
-            if (thread == 0 || !clients.ContainsKey(pid) || !Desktop.IsWindowVisible(handle) ||
-                !Desktop.Caption(handle, true).StartsWith("Qt")) return true;
-            try
-            {
-                var role = AutomationElement.FromHandle(handle).Current.ClassName;
-                var caption = Desktop.Caption(handle);
-                found.Add(new Target(handle, pid, Classify(role, caption), caption, clients[pid], thread));
-            }
-            catch (ElementNotAvailableException) { }
-            catch (System.Runtime.InteropServices.COMException) { }
+            if (thread != 0 && clients.ContainsKey(pid)) Inspect(found, handle, pid, clients[pid], thread);
             return true;
         }, IntPtr.Zero);
         return found;
+    }
+
+    private static void Inspect(List<Target> found, IntPtr handle, int pid, long start, int thread)
+    {
+        if (!Desktop.IsWindowVisible(handle) || !Desktop.Caption(handle, true).StartsWith("Qt")) return;
+        try
+        {
+            var role = AutomationElement.FromHandle(handle).Current.ClassName;
+            var caption = Desktop.Caption(handle);
+            found.Add(new Target(handle, pid, Classify(role, caption), caption, start, thread));
+        }
+        catch (ElementNotAvailableException) { }
+        catch (System.Runtime.InteropServices.COMException) { }
     }
 
     internal static void Report()

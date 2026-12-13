@@ -25,6 +25,27 @@ internal static class Desktop
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect { public int Left, Top, Right, Bottom; }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeMessage
+    {
+        public IntPtr Window;
+        public uint Id;
+        public UIntPtr Word;
+        public IntPtr Data;
+        public uint Time;
+        public Point Location;
+        public uint Reserved;
+    }
+
+    [DllImport("user32", EntryPoint = "PeekMessageW")]
+    private static extern bool PeekMessage(out NativeMessage message, IntPtr window, uint first, uint last, uint flags);
+
+    internal static void PollWindowEvents()
+    {
+        NativeMessage unused;
+        PeekMessage(out unused, IntPtr.Zero, 0, 0, 0x0002);
+    }
+
     internal static string Caption(IntPtr window, bool className = false)
     {
         var buffer = new StringBuilder(512);

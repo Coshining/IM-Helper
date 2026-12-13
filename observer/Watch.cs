@@ -22,6 +22,7 @@ internal sealed class Watch : IDisposable
     private int sampledDpi;
     private bool hadSlot;
     private bool disposed;
+    private bool validating;
     private int sessionEpoch;
     private int acceptedEpoch;
     private volatile bool locked;
@@ -70,19 +71,31 @@ internal sealed class Watch : IDisposable
     internal bool Revalidate(int expectedGeneration, Snapshot expected)
     {
         if (expected == null || !ReferenceEquals(expected, Preview) || expectedGeneration != Generation ||
-            demo || !panel.Visible || pending != null) return false;
-        if (Desktop.GetForegroundWindow() == Target.Handle && Desktop.GetDpiForWindow(Target.Handle) == sampledDpi)
+            demo || !panel.Visible || pending != null || validating || panel.InvokeRequired) return false;
+        validating = true;
+        try
         {
+            var source = new Weixin(Target);
+            if (StillBound(source, expectedGeneration, expected))
             using (var fresh = Desktop.Capture(Target, sampledArea))
             {
                 if (fresh != null && last != null && Recognizer.Encode(fresh).SequenceEqual(last) &&
-                    Desktop.GetForegroundWindow() == Target.Handle && Desktop.GetDpiForWindow(Target.Handle) == sampledDpi &&
-                    Desktop.Clear(Target, sampledArea) && ReferenceEquals(Preview, expected) &&
-                    Generation == expectedGeneration) return true;
+                    StillBound(source, expectedGeneration, expected)) return true;
             }
         }
-        Interrupt();
+        catch (System.ComponentModel.Win32Exception) { }
+        catch (InvalidOperationException) { }
+        finally { validating = false; }
+        if (!disposed) Interrupt();
         return false;
+    }
+
+    private bool StillBound(Weixin source, int expectedGeneration, Snapshot expected)
+    {
+        return Desktop.GetForegroundWindow() == Target.Handle && CanReuse(source.Resolve()) &&
+            Desktop.GetDpiForWindow(Target.Handle) == sampledDpi && Desktop.Clear(Target, sampledArea) &&
+            Desktop.GetForegroundWindow() == Target.Handle && panel.Visible && pending == null &&
+            ReferenceEquals(Preview, expected) && Generation == expectedGeneration;
     }
 
     private Snapshot Analyze(int dpi, byte[] bytes)
