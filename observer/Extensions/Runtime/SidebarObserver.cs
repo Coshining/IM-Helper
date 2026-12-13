@@ -26,6 +26,17 @@ namespace IMHelper.Extensions
         private Publisher trusted;
         private CancellationTokenSource validity;
 
+#if SDK_TRUST
+        internal SidebarObserver(DesktopScope scope, ReadOnlyTurns turns, Publisher publisher)
+        {
+            this.scope = scope; this.turns = turns; trusted = publisher;
+            session = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop);
+            stop = session.Token;
+        }
+
+        internal void Replay(Observation item) { Update(item); }
+#endif
+
         internal static bool Confirm(IWin32Window owner, Package package, string action)
         {
             string text = (package.IsProgram ? "将执行本机程序，进程隔离不是安全沙箱，程序可使用你的本机权限。" : "将使用 UIA 读取目标可见控件。") +
@@ -110,7 +121,8 @@ namespace IMHelper.Extensions
             var proof = item == null ? null : item.Proof;
             lock (sync)
             {
-                if (stop.IsCancellationRequested || chat == null || chat.messages.Length == 0 ||
+                if (stop.IsCancellationRequested || chat == null || chat.account != scope.Account ||
+                    chat.conversation != scope.Contact || chat.group != scope.Group || chat.messages.Length == 0 ||
                     chat.messages.Last().direction != "other" || String.IsNullOrWhiteSpace(chat.title))
                 {
                     Invalidate(); binding = null; signature = null;
@@ -127,7 +139,8 @@ namespace IMHelper.Extensions
                         .Select(row => new Bubble(row.direction == "self", row.text)).ToArray();
                     Invalidate();
                     VerifiedIdentity identity = null;
-                    if (trusted != null && proof != null && !proof.Lost.IsCancellationRequested)
+                    if (!scope.Synthetic && trusted != null && proof != null && ReferenceEquals(proof.Chat, chat) &&
+                        !proof.Lost.IsCancellationRequested && scope.CanAccess(trusted.Plugin))
                     {
                         validity = CancellationTokenSource.CreateLinkedTokenSource(stop, proof.Lost);
                         var token = validity.Token;

@@ -111,7 +111,31 @@ namespace IMHelper.Sdk
                 frame.positions = new[] { "42", "43" }; frame.chat.messages[0] = frame.chat.messages[1];
                 frame.chat.messages[1] = new Message { anchor = "c", direction = "other", text = "合成回复" }; frame.chat.tail = "c";
             };
-            Require(verifier.Read(binding, Request).Position == 43, "advance");
+            var advanced = verifier.Read(binding, Request);
+            Require(advanced.Position == 43, "advance");
+            var window = new WindowInfo { binding = binding, visible = true };
+            var sample = new IMHelper.Extensions.Observation(window, first.Chat, first);
+            using (var sidebar = new SidebarObserver(scope, guard, pin))
+            {
+                sidebar.Replay(sample);
+                var accepted = sidebar.Current;
+                Require(accepted.Identity.Valid(scope) && accepted.Window == first.Handle && accepted.Baseline, "sidebar.initial");
+                sidebar.Replay(sample);
+                Require(sidebar.Current == accepted, "sidebar.repeat");
+                sidebar.Replay(new IMHelper.Extensions.Observation(window, advanced.Chat, advanced));
+                Require(!sidebar.Current.Baseline && sidebar.Current.Identity.SourcePosition == 43 &&
+                    !accepted.Identity.Valid(scope) && !sidebar.Recheck(accepted), "sidebar.advance");
+            }
+            using (var preview = new SidebarObserver(scope, guard, null))
+            {
+                preview.Replay(sample);
+                Require(preview.Current.Identity == null && preview.Current.Window == IntPtr.Zero, "sidebar.preview");
+            }
+            using (var drill = new SidebarObserver(new DesktopScope(scope.Account, scope.Contact, false, true, stop.Token), guard, pin))
+            {
+                drill.Replay(sample);
+                Require(drill.Current.Identity == null, "sidebar.drill");
+            }
             stop.Cancel(); Require(first.Lost.IsCancellationRequested && !turn.Verified && guard.Resolve(turn, null) == null, "disconnect");
             try { verifier.Read(binding, Request); throw new InvalidOperationException("revoke"); }
             catch (OperationCanceledException) { }
