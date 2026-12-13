@@ -104,6 +104,7 @@ namespace IMHelper.Replies
             "\"recommended\":1,\"judgment\":\"判断\",\"basis\":\"依据或缺失说明\",\"citations\":[]," +
             "\"risk\":\"风险或无\",\"decision\":\"clarify\",\"next\":\"下一步或待决定问题\"}。" +
             "recommended为1或2，citations只填引用的Evidence数字编号。任一正文包含资料事实时必须列出对应编号。" +
+            "事实正文逐字使用一条完整引文或问答的完整答句，不得拼接、改数字或改述。备选可用澄清问题。" +
             "不要把内部判断、风险和下一步复述到任一正文中。";
 
         [DataMember] public ReplyMessage[] Messages { get; set; }

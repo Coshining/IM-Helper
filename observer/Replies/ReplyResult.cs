@@ -137,13 +137,37 @@ namespace IMHelper.Replies
         private static bool RepeatsInternal(string body, string field)
         {
             string note = Comparable(field);
-            return body == note || (note.Length >= 4 && body.Contains(note));
+            return body == note || (note.Length >= 3 && body.Contains(note));
         }
 
-        private static bool NonFactual(string text)
+        private static bool Conversational(string text)
         {
-            return Regex.IsMatch(text, @"\A(?:你好|您好|谢谢|感谢|不客气|不用谢|早上好|(?:我|让我)?(?:再|先)?(?:核实|确认|查证)(?:一下)?|" +
-                @"(?:请问|方便说下|能否补充|可以补充|您指的是|你指的是|想问|请补充).{0,80}(?:哪|什么|几|吗|呢|情况|信息).{0,30})\z");
+            if (Regex.IsMatch(text, @"\A(?:你好|您好|嗨|谢谢|感谢|不客气|不用谢|不用客气|别客气|早上好|下午好|晚上好|很高兴能帮到你|" +
+                @"很高兴见到你|请问有什么可以帮您|有什么可以帮你|今天过得怎么样|HELLO|HI|THANKS|(?:我|让我)?(?:再|先)?(?:核实|确认|查证)(?:一下)?)[呀啊啦呢]?\z")) return true;
+            if (text.Length > 64 || Regex.IsMatch(text, @"[0-9元块折%]|[零一二三四五六七八九十百千万]+(?:点|时|件|个|天|日|月|折|套)|" +
+                @"客户|用户|意向|判断|分析|风险|库存不足|有货|缺货|售罄|已确认|保证|承诺|约定")) return false;
+            return Regex.IsMatch(text, @"\A(?:请问|请确认|方便说下|方便说一下|能否补充|可以补充|您指的是|你指的是|想问|请补充|您想了解|你想了解|您想|你想|您说的|你说的)" +
+                @".{0,36}(?:哪|什么|几|吗|呢|具体情况|详细信息).{0,24}\z");
+        }
+
+        private static string Claim(string text)
+        {
+            return Regex.Replace(text.Normalize(NormalizationForm.FormKC).Trim(), @"[\s。！？!?]+$", "");
+        }
+
+        private static bool Supported(string body, ReplyEvidence[] citations)
+        {
+            string normalized = Claim(body);
+            if (normalized.Length == 0) return false;
+            foreach (var source in citations)
+            {
+                string quote = Claim(source.Quote);
+                if (normalized == quote) return true;
+                var answer = Regex.Match(quote, @"\A问\s*:.+?\s+答\s*:\s*(?<answer>.+)\z", RegexOptions.Singleline);
+                if (answer.Success && normalized == Claim(answer.Groups["answer"].Value)) return true;
+            }
+            return Regex.Split(normalized, @"[，,。；;！？!?\r\n]+", RegexOptions.None)
+                .All(sentence => Conversational(Comparable(sentence)));
         }
 
         private static ReplyResult ParseContent(XElement root, ReplyEvidence[] sources, string key)
@@ -163,16 +187,17 @@ namespace IMHelper.Replies
             string judgment = Text(content, "judgment"), risk = Text(content, "risk"), next = Text(content, "next");
             string basis = Text(content, "basis");
             var decision = Decision(Text(content, "decision"));
+            var citations = ids.Select(id => sources[id - 1]).ToArray();
             foreach (var candidate in pair)
             {
                 string body = Comparable(candidate.Body);
                 if (body.Length == 0 || RepeatsInternal(body, judgment) || RepeatsInternal(body, next) ||
                     RepeatsInternal(body, risk) || body == Comparable(basis)) throw new InvalidDataException();
-                if (sources.Length != 0 && ids.Length == 0 && !NonFactual(body)) throw new InvalidDataException();
+                if (!Supported(candidate.Body, citations)) throw new InvalidDataException();
             }
             return new ReplyResult(ReplyStatus.Success) {
                 Candidates = Array.AsReadOnly(pair), RecommendedIndex = index, Judgment = judgment,
-                Citations = Array.AsReadOnly(ids.Select(id => sources[id - 1]).ToArray()), Basis = basis,
+                Citations = Array.AsReadOnly(citations), Basis = basis,
                 Risk = risk, Decision = decision, Next = next
             };
         }
