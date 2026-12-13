@@ -74,8 +74,10 @@ namespace IMHelper.App
             source = new ThreeWindows();
             modules = new DesktopModules { Replies = source, Actions = null };
             using (var lifetime = new CancellationTokenSource())
+            using (var surface = new Form { ShowInTaskbar = false, Opacity = 0 })
             using (var pane = new ReplyPane(modules, () => now))
             {
+                surface.Controls.Add(pane); surface.Show();
                 source.Open(new DesktopScope("demo", "fixture", false, false, lifetime.Token));
                 for (int round = 1; round <= 5; round++)
                 {
