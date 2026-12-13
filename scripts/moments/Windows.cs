@@ -32,6 +32,14 @@ static partial class Checks
         var gate = new DesktopGate(() => tick);
         using (var cancel = new CancellationTokenSource())
         {
+            int probes = 0;
+            Func<string> inspect = () => { probes++; return "合成控件"; };
+            Compatibility.Check(false, false, cancel.Token, inspect);
+            Compatibility.Check(true, true, cancel.Token, inspect);
+            Compatibility.Check(true, false, new CancellationToken(true), inspect);
+            Check(probes == 0, "未授权、演练、暂停不诊断");
+            Check(Compatibility.Check(true, false, cancel.Token, inspect) == "合成控件" && probes == 1, "一次授权一次结构检查");
+            Check(!Compatibility.Check(true, false, cancel.Token, () => { throw new Exception("合成敏感信息"); }).Contains("敏感"), "不显示内部错误正文");
             using (var panel = new MomentsPanel("合成甲", "合成乙", false, true, cancel.Token, gate))
             {
                 var tabs = panel.Controls.OfType<TabControl>().Single();

@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace IMHelper.Moments
@@ -77,6 +79,7 @@ namespace IMHelper.Moments
             Row(page, enable); Row(page, idle);
             var identity = Field(page, "账号控件 ID", rules.AccountControl);
             var author = Field(page, "作者控件 ID", rules.AuthorControl);
+            Row(page, Command("检查 W5 控件", () => Diagnose(identity.Text.Trim(), author.Text.Trim())));
             var prefix = Field(page, "稳定动态 ID 前缀（选填）", rules.StablePrefix);
             var people = Field(page, "关注名单（逗号分隔）", String.Join("，", rules.Follow));
             var words = Field(page, "业务关键词", String.Join("，", rules.Words));
@@ -115,6 +118,27 @@ namespace IMHelper.Moments
         {
             return !synthetic && MessageBox.Show(this, message, "朋友圈", MessageBoxButtons.YesNo,
                 MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes && Active;
+        }
+
+        async void Diagnose(string accountId, string authorId)
+        {
+            if (synthetic || !Active) return;
+            if (book.Rules.Enabled || running != null) { state.Text = "监控期间不能单独诊断"; return; }
+            bool allowed = Confirm("仅本次检查已打开的微信及朋友圈控件结构？不读取正文、昵称或账号值，不改变窗口位置。请先核对适用许可。");
+            if (!allowed || !Active || running != null || book.Rules.Enabled) return;
+            using (var source = CancellationTokenSource.CreateLinkedTokenSource(stop))
+            {
+                running = source;
+                source.CancelAfter(10000);
+                var token = source.Token;
+                try
+                {
+                    var result = await Task.Run(() => Compatibility.Check(allowed, synthetic, token,
+                        () => Compatibility.Inspect(accountId, authorId, token)));
+                    if (Active && !book.Rules.Enabled) state.Text = "W5 结构诊断（不代表实测通过）\r\n" + result;
+                }
+                finally { running = null; }
+            }
         }
     }
 }
