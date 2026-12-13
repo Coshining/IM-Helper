@@ -15,6 +15,10 @@ namespace IMHelper.Learning
         internal int Created, Uploaded, Generated, Deployments;
         internal string Status = "RUNNING", Service = "RUNNING", Forbidden = "forbidden";
         internal bool Disconnect { get; set; }
+        internal bool DropStop { get; set; }
+        internal bool QueryDenied { get; set; }
+        internal string DeploymentOwner = "custom";
+        internal int Stops, Cancels;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -39,14 +43,18 @@ namespace IMHelper.Learning
                     result = "{\"output\":{\"job_id\":\"ft-1\",\"status\":\"PENDING\"}}"; break;
                 case "GET /api/v1/fine-tunes/ft-1":
                     result = "{\"output\":{\"job_id\":\"ft-1\",\"status\":\"" + Status + "\",\"model\":\"qwen3-8b\",\"finetuned_output\":\"custom\",\"usage\":1000}}"; break;
-                case "POST /api/v1/fine-tunes/ft-1/cancel": result = "{\"output\":{\"status\":\"success\"}}"; break;
+                case "POST /api/v1/fine-tunes/ft-1/cancel": Cancels++; result = "{\"output\":{\"status\":\"success\"}}"; break;
                 case "POST /api/v1/deployments":
                     if (!body.Contains("\"plan\":\"mu\"") || !body.Contains("template_id")) throw new Exception();
                     Deployments++;
                     result = "{\"output\":{\"deployed_model\":\"mu-demo\",\"status\":\"PENDING\"}}"; break;
                 case "GET /api/v1/deployments/mu-demo":
-                    result = "{\"output\":{\"deployed_model\":\"mu-demo\",\"model_name\":\"custom\",\"status\":\"" + Service + "\"}}"; break;
-                case "POST /api/v1/deployments/mu-demo/stop": result = "{\"output\":{\"status\":\"STOPPING\"}}"; break;
+                    if (QueryDenied) return new HttpResponseMessage(HttpStatusCode.Forbidden);
+                    result = "{\"output\":{\"deployed_model\":\"mu-demo\",\"model_name\":\"" + DeploymentOwner + "\",\"status\":\"" + Service + "\"}}"; break;
+                case "POST /api/v1/deployments/mu-demo/stop":
+                    Stops++;
+                    if (DropStop) throw new HttpRequestException();
+                    result = "{\"output\":{\"status\":\"STOPPING\"}}"; break;
                 case "POST /api/v1/services/aigc/text-generation/generation":
                     Generated++;
                     string answer = body.Contains("mu-demo") ? "tuned" : body.Contains("system") ? "styled" : "base";

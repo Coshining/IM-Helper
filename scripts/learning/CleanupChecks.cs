@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 
 namespace IMHelper.Learning
@@ -50,6 +51,61 @@ namespace IMHelper.Learning
             flow = open("legacy");
             Check(flow.State.Cleanup.Items.Single().Step == CleanupStep.TrainingFile && flow.State.Archives.Count == 0,
                 "T18 legacy revoked record migration retains uncertain upload");
+            RemoteCleanup(open);
+        }
+
+        static void RemoteCleanup(Func<string, Workflow> open)
+        {
+            var mock = new MockCloud();
+            using (var api = new Bailian("mock", CancellationToken.None, mock))
+            {
+                var samples = new Samples(Review(500), Rules);
+                var flow = open("cancel-revoked");
+                flow.Accept(samples, "csv", samples.Card());
+                flow.Submit(api, true, 2, 5);
+                flow.Revoke();
+                string version = flow.State.Version;
+                flow.Query(api);
+                flow.Cancel(api);
+                flow = open("cancel-revoked");
+                Check(flow.State.Cleanup.Find(CleanupStep.EndJob).Status == CleanupStatus.Pending && Denied(() => flow.Cancel(api)) &&
+                    mock.Cancels == 1, "T18 canceled request persisted; never repeat after restart");
+                mock.Status = "SUCCEEDED";
+                flow.Query(api);
+                Check(flow.State.Cleanup.Find(CleanupStep.EndJob).Closed && flow.State.Cleanup.Find(CleanupStep.Model).Resource == "custom" &&
+                    !flow.State.Cleanup.Find(CleanupStep.JobRecord).Closed && Denied(() => flow.Deploy(api, true, "MU1", 1, 1, 5)),
+                    "T18 training completed during cancellation; track late model, block deployment");
+
+                foreach (string scope in new[] { "stop-revoked", "stop-disconnected" })
+                {
+                    flow = open(scope);
+                    flow.Accept(samples, "csv", samples.Card());
+                    flow.Submit(api, true, 2, 5);
+                    flow.Query(api);
+                    flow.Deploy(api, true, "MU1", 1, 1, 5);
+                    mock.Service = "RUNNING";
+                    flow.Query(api);
+                    Check(Denied(() => flow.RequestCleanup(api, version, CleanupStep.StopService)), "T18 cleanup requires local revocation");
+                    flow.Revoke();
+                    mock.DropStop = scope == "stop-disconnected";
+                    int previous = mock.Stops;
+                    try { flow.Stop(api); } catch (HttpRequestException) { if (!mock.DropStop) throw; }
+                    flow = open(scope);
+                    var expected = mock.DropStop ? CleanupStatus.Failed : CleanupStatus.Pending;
+                    Check(flow.State.Cleanup.Find(CleanupStep.StopService).Status == expected && Denied(() => flow.Stop(api)) &&
+                        mock.Stops == previous + 1, "T18 MU " + expected + " persisted without retry");
+                    mock.Service = "STOPPED";
+                    mock.QueryDenied = true;
+                    Check(Denied(() => flow.Query(api)) && !flow.State.Cleanup.Find(CleanupStep.StopService).Closed, "T18 access denied cannot confirm stop");
+                    mock.QueryDenied = false;
+                    mock.DeploymentOwner = "wrong";
+                    Check(Denied(() => flow.Query(api)) && !flow.State.Cleanup.Find(CleanupStep.StopService).Closed, "T18 wrong model cannot confirm stop");
+                    mock.DeploymentOwner = "custom";
+                    flow.Query(api);
+                    Check(flow.State.Cleanup.Find(CleanupStep.StopService).Closed && !flow.State.Cleanup.Find(CleanupStep.Deployment).Closed &&
+                        !flow.State.Ready, "T18 stop readback distinct from deployment deletion");
+                }
+            }
         }
     }
 }

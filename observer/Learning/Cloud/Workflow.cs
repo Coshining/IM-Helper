@@ -19,7 +19,8 @@ namespace IMHelper.Learning
             Require(State.Version == null, "请先撤销上批并核实云端清理。");
             Require(card != null && Privacy.Clean(card) == card, "请核对风格卡内容并脱敏。");
             State.Source = source;
-            State.Items = samples.Items;
+            State.Items = samples.Items.Select(sample => new Sample { Input = sample.Input, Reply = sample.Reply,
+                Origin = sample.Origin, Set = sample.Set }).ToList();
             State.Version = Privacy.Hash(Convert.ToBase64String(Bailian.Json(State.Items)));
             State.Card = card;
             State.Stage = "本地批准，未上传";
@@ -70,6 +71,16 @@ namespace IMHelper.Learning
         internal void Query(Bailian api, string recovered = null)
         {
             bool service = State.Deployment != null || State.Pending == "授权部署";
+            if (State.Revoked)
+            {
+                VerifyCleanup(api, State.Version, service ? CleanupStep.StopService : CleanupStep.EndJob, recovered);
+                return;
+            }
+            ReadCloud(api, service, recovered);
+        }
+
+        void ReadCloud(Bailian api, bool service, string recovered)
+        {
             if (service)
             {
                 string id = Bailian.Id(State.Deployment ?? recovered);
@@ -79,7 +90,7 @@ namespace IMHelper.Learning
                 State.DeploymentState = result.status;
                 if (result.status == "STOPPED") State.Started = 0;
                 if (!State.Ready && State.Active == Fine) { State.Active = State.Prior ?? Base; State.Prior = null; }
-                Complete(State.Ready ? "运行中" : result.status == "STOPPED" ? "已停止部署" : State.StopRequested ? "停止待确认" : "部署状态待核实");
+                Complete(result.status == "STOPPED" ? "已停止部署" : State.StopRequested ? "停止待确认" : result.status == "RUNNING" ? "运行中" : "部署状态待核实");
                 return;
             }
             Require(State.TaskId != null || State.Pending == "授权创建训练", "没有可查询的任务。上传结果未知时需手工清理。");
@@ -106,6 +117,7 @@ namespace IMHelper.Learning
 
         internal void Cancel(Bailian api)
         {
+            if (State.Revoked) { RequestCleanup(api, State.Version, CleanupStep.EndJob); return; }
             Require(State.TaskId != null && State.Model == null && State.Remote == "RUNNING" && !State.CancelRequested, "先查询，只有运行中的训练可取消一次。");
             State.CancelRequested = true;
             State.Stage = "取消待确认";
@@ -128,7 +140,8 @@ namespace IMHelper.Learning
 
         internal void Stop(Bailian api)
         {
-            Require(State.Deployment != null && (State.DeploymentState == "RUNNING" || State.DeploymentState == "SCALING"), "请先查询，只有运行中或扩缩中的 MU 可停止。");
+            if (State.Revoked) { RequestCleanup(api, State.Version, CleanupStep.StopService); return; }
+            Require(!State.StopRequested && State.Deployment != null && (State.DeploymentState == "RUNNING" || State.DeploymentState == "SCALING"), "请先查询，只有运行中或扩缩中的 MU 可停止一次。");
             State.StopRequested = true;
             State.Stage = "停止待确认";
             if (State.Active == Fine) { State.Active = State.Prior ?? Base; State.Prior = null; }
