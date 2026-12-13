@@ -7,7 +7,7 @@ using IMHelper.App;
 
 namespace IMHelper.Memory
 {
-    internal sealed class MemoryPanel : FlowLayoutPanel
+    internal sealed partial class MemoryPanel : FlowLayoutPanel
     {
         readonly DesktopScope scope;
         readonly MemoryBridge bridge;
@@ -27,7 +27,7 @@ namespace IMHelper.Memory
         string archivePlugin;
         readonly Button cleanup;
 
-        internal MemoryPanel(DesktopScope scope, MemoryBridge bridge)
+        internal MemoryPanel(DesktopScope scope, MemoryBridge bridge, DesktopModules modules)
         {
             this.scope = scope;
             this.bridge = bridge;
@@ -45,9 +45,11 @@ namespace IMHelper.Memory
             Controls.Add(Ui.Label("关闭档案不撤权；停止保存和引用请选“全部撤销”。删除会话须经跨模块隐私确认，独立备注和已导出副本另管。", 580));
             Controls.Add(Ui.Label("插件须提供与当前身份凭证绑定的可信显示标题；缺失或冲突时不保存历史、不引用画像。请核对插件能力及改名情况。", 580));
             Controls.Add(Ui.Row(Ui.Label("插件编号", 90), plugin, Ui.Label("会话标题", 90), title));
-            Controls.Add(Ui.Row(Command("打开档案", () => Open(false), true), Command("确认新建", () => Open(true)),
-                Command("关闭档案", CloseArchive)));
+            openCommands = Ui.Row(Command("打开档案", () => Open(false), true), Command("确认新建", () => Open(true)),
+                Command("关闭档案", CloseArchive));
+            Controls.Add(openCommands);
             Controls.Add(status);
+            AddHistoryControls(modules);
             Controls.Add(body);
             body.Controls.Add(Ui.Row(Ui.Label("仅改名时填写新标题", 180), newTitle, Command("重新核对并改名", Rename)));
             body.Controls.Add(Ui.Row(history, profile));
@@ -148,6 +150,7 @@ namespace IMHelper.Memory
             body.Visible = plugin.ReadOnly = title.ReadOnly = false;
             view = null;
             archivePlugin = null;
+            historyTools.Visible = false;
             cleanup.Enabled = false;
             entries = null;
             messages.Items.Clear();
@@ -166,6 +169,7 @@ namespace IMHelper.Memory
             history.Checked = record.Service.Allowed(record.Chat, false);
             profile.Checked = record.Service.Allowed(record.Chat, true);
             archivePlugin = record.ArchivePlugin;
+            RefreshHistoryControls();
             cleanup.Enabled = scope.RequestPrivacyCleanup != null && bridge.VerifyCleanup != null;
             title.Text = record.Chat.Title;
             plugin.ReadOnly = title.ReadOnly = body.Visible = true;

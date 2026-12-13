@@ -35,7 +35,7 @@ namespace IMHelper.App
                 if (notify != null) notify(scope, reason);
                 Audit.Write("memory_title_rejected reason=" + reason);
             };
-            Pages.Add("记忆与画像", scope => new MemoryPanel(scope, bridge));
+            Pages.Add("记忆与画像", scope => new MemoryPanel(scope, bridge, this));
             Observed += bridge.Observe;
             ContextSources.Add(bridge.Supply);
         }
