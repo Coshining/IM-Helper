@@ -45,6 +45,17 @@ namespace IMHelper.WeixinDevice
         private int inFlight;
         internal Func<string, string, bool, bool> Permitted { get; set; }
 
+        internal bool EmptyFor(Func<VerifiedIdentity, bool> matches)
+        {
+            lock (bindingLock)
+            {
+                var identity = session == null ? null : session.CachedIdentity;
+                var ticket = pending;
+                return Volatile.Read(ref inFlight) == 0 && (ticket == null || !matches(ticket.Turn.Identity)) &&
+                    (identity == null ? device == null : !matches(identity));
+            }
+        }
+
         private bool Allowed(DesktopScope scope)
         {
             return !scope.Synthetic && !WindowGrant.Restricted(scope) && scope.CanAccess(VerifiedChat.Plugin) &&
@@ -122,6 +133,13 @@ namespace IMHelper.WeixinDevice
         }
 
         public WriteContext Inspect(DesktopTurn turn)
+        {
+            Interlocked.Increment(ref inFlight);
+            try { return InspectCore(turn); }
+            finally { Interlocked.Decrement(ref inFlight); }
+        }
+
+        private WriteContext InspectCore(DesktopTurn turn)
         {
             var frame = session == null ? null : session.Match(turn);
             if (frame == null) return null;
