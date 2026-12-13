@@ -42,6 +42,8 @@ namespace IMHelper.Context
         {
             DateTime now = DateTime.UtcNow, expires = now.AddDays(2);
             var library = new Knowledge(root, "account", "A", () => now);
+            int changes = 0;
+            library.Changed += () => changes++;
             const string query = "周六开门吗";
             var parts = Documents.Answer(query, "九点开门");
             var draft = library.Draft("政策", "营业时间", "测试员", parts, expires, true);
@@ -50,6 +52,9 @@ namespace IMHelper.Context
             Reject(() => otherAccount.Publish(draft));
             Reject(() => otherAccount.Preview(draft, query));
             library.Publish(draft);
+            library.Bind("政策");
+            library.Bind(null);
+            Require(changes == 3, "publish-and-bind-notifications");
             var hit = library.Search("政策", query);
             Require(library.Recheck(hit, "九点开门", false) && !library.Recheck(hit, "九点开门", true) &&
                 !library.Recheck(hit, "八点开门", false), "body");
@@ -59,6 +64,7 @@ namespace IMHelper.Context
             var revision = library.Draft("政策", "营业时间", "测试员", Documents.Answer(query, "八点开门"), expires, true);
             library.Publish(revision);
             Reject(() => library.Publish(revision));
+            Require(changes == 4, "no-notification-on-failure");
             Require(!library.Recheck(hit, "九点开门", false) && library.List().Single().Version == 2, "revision");
             hit = library.Search("政策", query);
             library.Publish(library.Draft("政策", "旧告示", "测试员", parts, expires, true));
@@ -70,6 +76,7 @@ namespace IMHelper.Context
             library.Revoke(hit.Hits.Single().Stamp, false);
             Require(!library.Recheck(hit, "八点开门", false), "disable");
             library.Revoke(library.List().Single().Stamp, true);
+            Require(changes == 8, "revoke-notifications");
             Require(library.List().Length == 0, "delete");
         }
 

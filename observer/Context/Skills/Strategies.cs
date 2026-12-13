@@ -22,6 +22,7 @@ namespace IMHelper.Context
     {
         readonly Store<StrategyState> store;
         readonly string contact;
+        internal event Action Changed;
 
         internal Strategies(string root, string account, string contact)
         {
@@ -42,6 +43,7 @@ namespace IMHelper.Context
         internal void Select(string digest, bool accountDefault = false)
         {
             string scope = accountDefault ? "" : contact;
+            bool updated = false;
             store.Update(state => {
                 if (!string.IsNullOrEmpty(digest) && !state.Installed.Any(item => item.Digest == digest))
                     throw new ContextError("未找到指定版本。");
@@ -51,7 +53,9 @@ namespace IMHelper.Context
                 setting.Previous = setting.Digest;
                 setting.Digest = digest;
                 setting.Revision = Guid.NewGuid().ToString("N");
+                updated = true;
             });
+            if (updated && Changed != null) Changed();
         }
 
         internal void Rollback(bool accountDefault = false)
@@ -64,6 +68,7 @@ namespace IMHelper.Context
                 setting.Previous = current;
                 setting.Revision = Guid.NewGuid().ToString("N");
             });
+            if (Changed != null) Changed();
         }
 
         internal Skill Resolve(string manual = null)

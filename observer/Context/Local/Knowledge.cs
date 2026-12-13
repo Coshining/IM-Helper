@@ -59,6 +59,13 @@ namespace IMHelper.Context
         readonly Store<LibraryGrant> grant;
         readonly string contact, owner;
         readonly Func<DateTime> now;
+        internal event Action Changed;
+
+        void Notify()
+        {
+            var changed = Changed;
+            if (changed != null) changed();
+        }
 
         internal Knowledge(string root, string account, string contact, Func<DateTime> clock = null)
         {
@@ -77,6 +84,7 @@ namespace IMHelper.Context
             if (library != null && !List().Any(item => item.Library == library && !item.Disabled && item.Until > now().Ticks))
                 throw new ContextError("该库尚无有效发布版本。");
             grant.Update(item => { item.Name = library; item.Revision = Guid.NewGuid().ToString("N"); });
+            Notify();
         }
 
         internal Publication[] List()
@@ -129,6 +137,7 @@ namespace IMHelper.Context
                 items.RemoveAll(item => item.Id == draft.Id && item.Contact == contact);
                 items.Add(next);
             });
+            Notify();
         }
 
         internal void Revoke(string stamp, bool delete)
@@ -139,6 +148,7 @@ namespace IMHelper.Context
                 if (delete) items.Remove(item);
                 else { item.Disabled = true; item.Stamp = Guid.NewGuid().ToString("N"); }
             });
+            Notify();
         }
 
         internal Findings Preview(Publication draft, string query)

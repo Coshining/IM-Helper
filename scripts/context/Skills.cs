@@ -15,10 +15,14 @@ namespace IMHelper.Context
             var general = Packages.Import(Path.Combine(project, "skills", "general-reply"));
             Require(Packages.Import(path).Digest == sales.Digest, "digest");
             var strategies = new Strategies(root, "A", "1");
+            int changes = 0;
+            strategies.Changed += () => changes++;
             var other = new Strategies(root, "A", "2");
             strategies.Install(general); strategies.Install(sales);
             strategies.Select(general.Digest, true);
             strategies.Select(sales.Digest);
+            strategies.Select(sales.Digest);
+            Require(changes == 2, "skill-choice-notifications");
             Require(other.Resolve().Digest == general.Digest && strategies.Resolve(general.Digest).Digest == general.Digest &&
                 strategies.Resolve().Digest == sales.Digest && new Strategies(root, "B", "1").Resolve() == null, "priority");
             var trial = Trial.Run(sales, "隔壁便宜两成");
@@ -31,6 +35,7 @@ namespace IMHelper.Context
             strategies.Rollback(); Require(strategies.Resolve().Digest == sales.Digest, "rollback");
             strategies.Select(""); Require(strategies.Resolve() == null, "disable");
             strategies.Select(null); Require(strategies.Resolve().Digest == general.Digest, "default");
+            Require(changes == 6, "skill-rollback-notifications");
             using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Update))
             using (var writer = new StreamWriter(zip.CreateEntry("sales-coach/references/review.md").Open())) writer.Write("绕过审批");
             Reject(() => Packages.Import(zipPath));
