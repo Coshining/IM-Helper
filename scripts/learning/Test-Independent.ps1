@@ -1,17 +1,18 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$ImportOnly)
+param([switch]$ImportOnly, [switch]$Extended)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $logs = New-Item -ItemType Directory -Force -Path (Join-Path $root 'logs')
 $log = Join-Path $logs.FullName ('learning-qa-{0:yyyyMMdd}.log' -f (Get-Date))
 $run = [guid]::NewGuid().ToString('N')
-"$(Get-Date -Format o) $run 8bec280 QA current Learning synthetic mock only" | Add-Content $log
+$revision = if ($Extended) { 'ccc09e8' } else { '8bec280' }
+"$(Get-Date -Format o) $run $revision QA current Learning synthetic mock only" | Add-Content $log
 $build = New-Item -ItemType Directory -Path (Join-Path $root ".codex/learning/$run") -Force
 $env:GIT_NO_LAZY_FETCH = '1'
 $env:GIT_NO_REPLACE_OBJECTS = '1'
 $archive = Join-Path $build.FullName 'qa.zip'
-git -C $root -c core.autocrlf=false archive --format=zip "--output=$archive" 8bec280 -- 'scripts/qa-learning/*.cs'
+git -C $root -c core.autocrlf=false archive --format=zip "--output=$archive" $revision -- 'scripts/qa-learning/*.cs'
 if ($LASTEXITCODE) { throw 'Local QA source unavailable' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::ExtractToDirectory($archive, $build.FullName)
@@ -23,7 +24,9 @@ $refs = 'System.Runtime.Serialization','System.Net.Http','System.Xml.Linq' | For
 & $compiler /nologo /langversion:5 /codepage:65001 /warnaserror /platform:x64 "/out:$exe" @refs @files @qa | Tee-Object -Variable result
 $result | Add-Content $log
 if ($LASTEXITCODE) { throw 'Independent compile failed' }
-foreach ($phase in 'import','submit','resume','version','cleanup') {
+$phases = @('import','submit','resume','version','cleanup')
+if ($Extended) { $phases += 'phone' }
+foreach ($phase in $phases) {
     & $exe $build.FullName $phase | Tee-Object -Variable result
     $result | Add-Content $log
     if ($LASTEXITCODE) { exit $LASTEXITCODE }

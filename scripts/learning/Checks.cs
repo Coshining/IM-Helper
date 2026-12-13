@@ -36,6 +36,11 @@ namespace IMHelper.Learning
 
         static void Data()
         {
+            Check(new[] { "2024-02-29", "2000/02/29", "2026.12.13" }.All(Privacy.Reviewed),
+                "T10 preserve valid dates including leap days");
+            Check(new[] { "2026-02-29", "1900/02/29", "2026.04.31", "2026-13-01", "2026.12/13", "2026-12-130", "000\u22120000\u22120000" }
+                .All(value => Privacy.Clean(value) == "〈联系方式〉" && !Privacy.Reviewed(value)),
+                "T10 mask invalid dates, mixed separators, longer numbers and minus");
             string csv = ImportRules.Columns + "\nwrong\n" +
                 "peer,self,true,2026-01-02T10:02:00+08:00,private.text,行我整理好发你,3\n" +
                 "peer,peer,false,2026-01-02T10:00:00+08:00,private.text,\"你好,测试\",1\n" +

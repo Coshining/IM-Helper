@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -9,6 +10,15 @@ namespace IMHelper.Learning
 {
     internal static class Privacy
     {
+        static readonly string[] CalendarFormats = { "yyyy-MM-dd", "yyyy'/'MM'/'dd", "yyyy.MM.dd" };
+
+        static string MaskContact(Match match)
+        {
+            DateTime date;
+            return DateTime.TryParseExact(match.Value, CalendarFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
+                ? match.Value : "〈联系方式〉";
+        }
+
         const string Reject = @"支付|转账|私密|病历|诊断|身份证|银行卡|验证码|密码|口令|密钥|收款|红包|性爱|撤回|系统消息|自动回复|机器人|草稿|AI生成|作为AI|\[(图片|语音|视频|文件|动画表情)\]|https?://|(?:secret|token|password|bearer|api[_-]?key|sk-|AKIA|BEGIN PRIVATE)|[a-z0-9_\-]{24,}|\d{15,}";
 
         internal static string Clean(string text, IEnumerable<string> names = null)
@@ -17,7 +27,7 @@ namespace IMHelper.Learning
             text = text.Trim();
             if (Regex.IsMatch(Regex.Replace(text.Normalize(NormalizationForm.FormKC), @"[\s\p{Cf}]+", ""), Reject, RegexOptions.IgnoreCase)) return null;
             text = Regex.Replace(text, @"(?:订单号?|单号|快递号|运单号)[:：\s]*[\w-]+", "〈订单〉");
-            text = Regex.Replace(text, @"[\w.+-]+@[\w.-]+|[+＋(（]?\d(?:[\s\p{Cf}\p{Pd}.．。·•()（）/／]*\d){6,}|(?:微信号|wxid)[:：_\s]*[\w-]+", "〈联系方式〉");
+            text = Regex.Replace(text, @"[\w.+-]+@[\w.-]+|[+＋(（]?\d(?:[\s\p{Cf}\p{Pd}\u2212.．。·•()（）/／]*\d){6,}|(?:微信号|wxid)[:：_\s]*[\w-]+", MaskContact);
             text = Regex.Replace(text, @"(?:地址|住址|寄到|住在|[\u4e00-\u9fa5]{2,}(?:路|街|巷|小区)\d)[^,。;\n]*", "〈地点〉");
             text = Regex.Replace(text, @"(?:姓名|收件人|联系人|我叫)[:：\s]*[\p{L}·]{2,}|[\u4e00-\u9fa5]{1,3}(?:先生|女士|经理|老师)", "〈称呼〉");
             if (names != null) foreach (string name in names.Where(item => !String.IsNullOrWhiteSpace(item)).OrderByDescending(item => item.Length))
