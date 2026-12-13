@@ -40,8 +40,11 @@ try {
     [void][IO.Directory]::CreateDirectory($out)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     Export-Commit $suite @('scripts/qa/ReadOnlyChecks.cs','scripts/qa/WindowChecks.cs','scripts/qa/ReplayDesktop.cs')
-    Export-Commit $commit @('observer/Timeline.cs','observer/Windows/Sidebar.cs','observer/Host.cs',
+    $app = @('observer/Timeline.cs','observer/Windows/Sidebar.cs','observer/Host.cs',
         'observer/Watch.cs','observer/Windows/Desktop.cs','observer/Windows/Weixin.cs')
+    $lifetime = 'observer/Observation/WindowLifetime.cs'
+    if (& git -C $root ls-tree --name-only $commit -- $lifetime) { $app += $lifetime }
+    Export-Commit $commit $app
 
     $parts = @('observer/Timeline.cs','observer/Windows/Sidebar.cs','scripts/qa/ReadOnlyChecks.cs',
         'scripts/qa/WindowChecks.cs','scripts/qa/ReplayDesktop.cs')
@@ -57,16 +60,32 @@ try {
         $window.Replace('sealed class Weixin','sealed partial class Weixin') + "}`ninternal static partial class Desktop {`n$clear}"
     [IO.File]::WriteAllText((Join-Path $out 'WindowLogic.cs'), $safe)
     $parts += 'WindowLogic.cs'
+    $options = @()
+    if ($app -contains $lifetime) {
+        $options += '/define:LIFETIME'
+        $native = Source $lifetime
+        $imports = Section $native '[DllImport(' 'private readonly Target target;'
+        $native = $native.Replace($imports, '').Replace('sealed class WindowLifetime','sealed partial class WindowLifetime')
+        $native = $native.Replace('Process.GetProcessById(pid)', 'SyntheticProcess.From(pid)')
+        [IO.File]::WriteAllText((Join-Path $out 'Lifetime.cs'), $native)
+        $parts += 'Lifetime.cs'
+        $fixture = (Source 'scripts/qa/ReplayDesktop.cs').Replace('pid, kind, caption);','pid, kind, caption, pid + 1000, pid + 10);')
+        $fixture = $fixture.Replace('private static void GetWindowThreadProcessId','internal static int GetWindowThreadProcessId')
+        $fixture = $fixture.Replace('pid = Find(handle).Target.Pid;','pid = Find(handle).Target.Pid; return Find(handle).Target.ThreadId;')
+        $fixture = $fixture.Replace('return Desktop.Layers.Select','WindowLifetime.Deliver(); return Desktop.Layers.Select')
+        [IO.File]::WriteAllText((Join-Path $out 'scripts/qa/ReplayDesktop.cs'), $fixture)
+        Report 'lifetime=synthetic-dispatch-before-discovery process=synthetic'
+    }
     $files = @($parts | ForEach-Object { Join-Path $out $_ })
     $files += Join-Path $PSScriptRoot 'OfflineTimer.cs'
     foreach ($file in $files) {
-        if ([IO.File]::ReadAllText($file) -match 'DllImport|CopyFromScreen|Process\.Start|GetProcessesByName|AutomationElement|System\.Windows\.Forms\.Timer') {
+        if ([IO.File]::ReadAllText($file) -match 'DllImport|CopyFromScreen|Process\.(Start\b|GetProcessById)|GetProcessesByName|AutomationElement|System\.Windows\.Forms\.Timer') {
             throw 'Unexpected native dependency'
         }
     }
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     $exe = Join-Path $out 'Regression.exe'
-    & $compiler /nologo /codepage:65001 /target:exe /platform:x64 /warnaserror "/out:$exe" @files |
+    & $compiler /nologo /codepage:65001 /target:exe /platform:x64 /warnaserror "/out:$exe" @options @files |
         ForEach-Object { Report $_ }
     if ($LASTEXITCODE) { throw 'compile' }
     $lines = @(& $exe)
@@ -76,7 +95,27 @@ try {
     if ($result -notin @(0,2) -or $cases.Count -ne 45 -or @($cases | Sort-Object -Unique).Count -ne 45) {
         throw 'Incomplete original suite'
     }
-    Report "completed original=45 exit=$result"
+    Report "original=45 exit=$result"
+    if ((Source 'Watch.cs') -match 'bool Revalidate\(') {
+        $fixture = (Source 'scripts/qa/ReplayDesktop.cs').Replace('window.Reads++;','window.Reads++; ActionChecks.OnCapture();')
+        [IO.File]::WriteAllText((Join-Path $out 'ActionDesktop.cs'), $fixture)
+        $extra = @($files | Where-Object { (Split-Path -Leaf $_) -ne 'ReplayDesktop.cs' })
+        $extra += Join-Path $out 'ActionDesktop.cs'
+        $extra += Join-Path $PSScriptRoot 'ActionChecks.cs'
+        $actions = Join-Path $out 'Actions.exe'
+        & $compiler /nologo /codepage:65001 /target:exe /platform:x64 /warnaserror /main:ActionChecks "/out:$actions" @options @extra |
+            ForEach-Object { Report $_ }
+        if ($LASTEXITCODE) { throw 'action compile' }
+        & $actions | ForEach-Object { Report $_ }
+        $actionResult = $LASTEXITCODE
+        if ($actionResult -notin @(0,2)) { throw 'action replay' }
+        if ($actionResult -eq 2) { $result = 2 }
+    } else {
+        & git -C $root merge-base --is-ancestor df9d872 $commit
+        if ($LASTEXITCODE -ne 1) { throw 'Missing Revalidate' }
+        Report 'actions=unavailable before=df9d872'
+    }
+    Report "completed exit=$result"
     exit $result
 } catch {
     Report "infrastructure_error line=$($_.InvocationInfo.ScriptLineNumber) type=$($_.Exception.GetType().Name)"
