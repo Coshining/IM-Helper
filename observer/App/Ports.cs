@@ -140,6 +140,17 @@ namespace IMHelper.App
         bool Recheck(ObservedChat chat);
     }
 
+    internal interface IDesktopWindowSource : IDesktopObserver
+    {
+        ObservedChat[] Windows { get; }
+        void DisableWindow(IntPtr window);
+    }
+
+    internal interface ILocalDesktopSuggestions
+    {
+        Task<Suggestions> PreviewLocalAsync(DesktopTurn turn, string tone);
+    }
+
     internal sealed class Suggestions
     {
         internal readonly string First, Second, Basis, Risk;
