@@ -1,6 +1,10 @@
 #requires -Version 5.1
-[CmdletBinding()]
-param([switch]$Launch)
+[CmdletBinding(DefaultParameterSetName='Build')]
+param(
+    [Parameter(ParameterSetName='Launch')][switch]$Launch,
+    [Parameter(ParameterSetName='Local')][switch]$CheckLocal,
+    [Parameter(ParameterSetName='Build')][switch]$Smoke
+)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $scripts = Split-Path -Parent $PSScriptRoot
@@ -10,15 +14,12 @@ function Report([string]$state) {
     Add-Content -LiteralPath (Join-Path $logs.FullName 'quick-build.log') -Encoding UTF8 -Value ('{0:o} {1}' -f [DateTimeOffset]::Now,$state)
 }
 $main = 'D:\project\IM-Helper'
-$relative = '.codex/IM-Helper/IM-Helper.exe'
+$relative = '.codex/IM-Helper/IM-Helper-v2.exe'
 $exe = Join-Path $main $relative
 $folder = Split-Path -Parent $exe
-$alternate = Join-Path $folder 'IM-Helper-Next.exe'
 if ($Launch) {
-    $latest = Get-Item -LiteralPath $exe,$alternate -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
-    if (!$latest) { throw 'Build first' }
-    Start-Process -FilePath $latest.FullName -WorkingDirectory $folder -WindowStyle Normal
+    if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Build v2 first' }
+    Start-Process -FilePath $exe -WorkingDirectory $folder -WindowStyle Normal
     return
 }
 Report 'build-start'
@@ -26,46 +27,47 @@ try {
     & git -C $main check-ignore -q -- $relative
     if ($LASTEXITCODE) { throw 'Output is not ignored' }
     $bin = [IO.Directory]::CreateDirectory((Join-Path $root '.codex/quick')).FullName
-    $candidate = Join-Path $bin 'IM-Helper.exe'
+    $candidate = Join-Path $bin ('IM-Helper-v2-' + [Guid]::NewGuid().ToString('N') + '.exe')
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    $sources = @(Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.cs' | ForEach-Object FullName)
+    $sources = @('Program.cs','Sidebar.cs','Actions.cs','Templates.cs','ContactNotes.cs') |
+        ForEach-Object { Join-Path $PSScriptRoot $_ }
     $ai = Join-Path $scripts 'quick-ai/QuickAi.cs'
     $attach = Join-Path $scripts 'quick-attach/QuickAttach.cs'
+    $intake = Join-Path $scripts 'quick-attach/QuickIntake.cs'
     $read = Join-Path $scripts 'quick-ai/QuickRead.cs'
     $features = @()
     $options = @('/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Net.Http.dll','/r:System.Runtime.Serialization.dll')
-    if (Test-Path -LiteralPath $ai -PathType Leaf) {
-        $sources += $ai
-        $features += 'QUICK_AI'
-    }
-    if (Test-Path -LiteralPath $attach -PathType Leaf) {
-        $sources += $attach
-        $features += 'QUICK_ATTACH'
-        if ((Test-Path -LiteralPath $read -PathType Leaf) -and
-            ((Get-Content -LiteralPath $attach -Raw -Encoding UTF8) -cmatch '\bstatic\s+(?:readonly\s+)?[\w.<>?]+\s+Selected\b')) {
-            $sources += $read
-            $features += 'QUICK_READ'
-            $wpf = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/WPF'
-            foreach ($ref in 'UIAutomationClient','UIAutomationTypes','WindowsBase') {
-                $options += "/r:$wpf/$ref.dll"
+    if (!$CheckLocal) {
+        foreach ($module in $ai,$attach,$intake,$read) {
+            if (!(Test-Path -LiteralPath $module -PathType Leaf)) {
+                throw ('Missing module: ' + [IO.Path]::GetFileName($module))
             }
+            $sources += $module
+        }
+        $features = @('QUICK_AI','QUICK_ATTACH','QUICK_INTAKE','QUICK_READ')
+        $wpf = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/WPF'
+        foreach ($ref in 'UIAutomationClient','UIAutomationTypes','WindowsBase') {
+            $options += "/r:$wpf/$ref.dll"
         }
     }
     if ($features.Count) { $options += '/define:' + ($features -join ',') }
     & $compiler /nologo /platform:x64 /target:winexe /langversion:5 /codepage:65001 /warnaserror /optimize+ "/out:$candidate" @options @sources
     if ($LASTEXITCODE) { throw 'Compile failed' }
-    $check = Start-Process -FilePath $candidate -WorkingDirectory $bin -ArgumentList '--smoke' -WindowStyle Hidden -PassThru -Wait
-    if ($check.ExitCode -ne 0) { throw 'Offline smoke failed' }
-    [void][IO.Directory]::CreateDirectory($folder)
-    try { [IO.File]::Copy($candidate, $exe, $true) }
-    catch [IO.IOException] {
-        if (($_.Exception.HResult -band 65535) -notin 32,33,1224) { throw }
-        & git -C $main check-ignore -q -- $alternate
-        if ($LASTEXITCODE) { throw 'Alternate output is not ignored' }
-        $exe = $alternate
-        [IO.File]::Copy($candidate, $exe, $true)
+    if ($CheckLocal) {
+        Report 'local-compile-pass'
+        Write-Output 'Local compile passed; not published'
+        return
     }
-    Report 'build-smoke-pass'
+    if ($Smoke) {
+        $check = Start-Process -FilePath $candidate -WorkingDirectory $bin -ArgumentList '--smoke' -WindowStyle Hidden -PassThru -Wait
+        if ($check.ExitCode -ne 0) { throw 'Offline smoke failed' }
+    }
+    [void][IO.Directory]::CreateDirectory($folder)
+    $staged = Join-Path $folder ([IO.Path]::GetFileName($candidate) + '.tmp')
+    [IO.File]::Copy($candidate, $staged, $false)
+    if ([IO.File]::Exists($exe)) { [IO.File]::Replace($staged, $exe, [NullString]::Value) }
+    else { [IO.File]::Move($staged, $exe) }
+    Report 'build-pass'
     Write-Output "Ready: $exe; modules: local $($features -join ' ')"
 } catch {
     Report 'build-failed'

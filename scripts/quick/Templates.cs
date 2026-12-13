@@ -9,6 +9,7 @@ namespace Quick
         internal readonly string Name;
         internal readonly List<HistoryItem> History = new List<HistoryItem>();
         internal string Message = String.Empty;
+        internal string Notes = String.Empty;
         internal readonly string[] Replies = { "", "" };
         internal readonly string[] Sources = { "本地模板", "本地模板" };
         internal readonly int[] Variants = { 0, 1 };
@@ -44,9 +45,28 @@ namespace Quick
 
         internal void Remember(string body)
         {
+            if (String.IsNullOrWhiteSpace(Message) || String.IsNullOrWhiteSpace(body)) return;
             if (History.Count != 0 && History[0].Body == body && History[0].Message == Message) return;
             History.Insert(0, new HistoryItem(Message, body));
             if (History.Count > 30) History.RemoveAt(30);
+        }
+
+        internal string RecentHistory()
+        {
+            var lines = new List<string>();
+            for (int index = Math.Min(History.Count, 3) - 1; index >= 0; index--)
+            {
+                var item = History[index];
+                lines.Add("来信：" + Brief(item.Message) + "\n已复制草稿（不代表已发送）：" + Brief(item.Body));
+            }
+            return String.Join("\n\n", lines);
+        }
+
+        private static string Brief(string text)
+        {
+            string line = Regex.Replace(text, @"\s+", " ").Trim();
+            if (line.Length <= 100) return line;
+            return line.Substring(0, Char.IsHighSurrogate(line[99]) ? 99 : 100) + "…";
         }
     }
 
@@ -60,10 +80,6 @@ namespace Quick
     internal static class Templates
     {
         internal static readonly string[] Tones = { "自然", "简短", "正式" };
-        internal static readonly string[] Examples = {
-            "明天下午三点方便开个会吗？想对一下方案。",
-            "这次报价能再优惠一点吗？今天可以签合同。",
-            "昨天说的进度怎么样了？有点着急。" };
 
         internal static bool Important(string text)
         {

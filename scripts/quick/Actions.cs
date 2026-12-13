@@ -37,16 +37,26 @@ namespace Quick
             try { Clipboard.SetText(body, TextDataFormat.UnicodeText); }
             catch (Exception) { Notify("复制失败，请稍后再试。"); return; }
             current.Remember(body);
-            history.Text = "历史 (" + current.History.Count + ")";
-            history.Enabled = true;
+            revision++;
+            UpdateHistory();
             Notify("已复制正文，未发送。");
+        }
+
+        private void UpdateHistory()
+        {
+            history.Text = "历史 (" + current.History.Count + ")";
+            history.Enabled = current.History.Count > 0;
         }
 
         private void SwitchContact()
         {
-            current = contacts.SelectedItem as Conversation;
-            if (current == null) return;
+            var next = contacts.SelectedItem as Conversation;
+            if (next == null || next == current) return;
             revision++;
+#if QUICK_ATTACH
+            if (current != null) global::QuickAttach.Detach(this);
+#endif
+            current = next;
             rendering = true;
             incoming.Text = current.Message;
             incoming.ClearUndo();
@@ -81,8 +91,7 @@ namespace Quick
             }
             rendering = false;
             for (int index = 0; index < tones.Length; index++) Style(tones[index], current.Tone == index);
-            history.Text = "历史 (" + current.History.Count + ")";
-            history.Enabled = current.History.Count > 0;
+            UpdateHistory();
             bool risk = Templates.Important(current.Message);
             reminder.BackColor = risk ? Color.FromArgb(255, 235, 199) : Mist;
             reminder.ForeColor = risk ? Color.FromArgb(134, 62, 0) : Accent;
@@ -103,7 +112,9 @@ namespace Quick
             cloud.Text = "处理中…";
             try
             {
-                var pair = await global::QuickAi.GenerateAsync(this, target.Message, Templates.Tones[target.Tone]);
+                string recent = target.RecentHistory();
+                var pair = await global::QuickAi.GenerateAsync(this, target.Message, Templates.Tones[target.Tone],
+                    target.Notes, recent);
                 if (IsDisposed || request != revision || current != target) return;
                 if (pair == null || pair.Length != 2 || String.IsNullOrWhiteSpace(pair[0]) || String.IsNullOrWhiteSpace(pair[1]))
                 { Notify("未获取新建议，已保留原文。"); return; }
@@ -164,7 +175,7 @@ namespace Quick
                 list.Items.AddRange(current.History.ToArray());
                 list.SelectedIndexChanged += delegate {
                     var item = list.SelectedItem as HistoryItem;
-                    if (item != null) detail.Text = "来信\r\n" + item.Message + "\r\n\r\n已复制正文\r\n" + item.Body;
+                    if (item != null) detail.Text = "来信\r\n" + item.Message + "\r\n\r\n已复制草稿（不代表已发送）\r\n" + item.Body;
                 };
                 if (list.Items.Count > 0) list.SelectedIndex = 0;
                 dialog.Controls.AddRange(new Control[] { list, detail });

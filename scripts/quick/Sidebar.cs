@@ -29,7 +29,7 @@ namespace Quick
         internal Sidebar()
         {
             SuspendLayout();
-            Text = "IM-Helper  ·  回复助手";
+            Text = "IM-Helper  ·  回复助手 v2";
             Font = new Font("Microsoft YaHei UI", 9.5f);
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Color.FromArgb(243, 246, 248);
@@ -47,8 +47,10 @@ namespace Quick
             Caption("仅本次会话", 177, 12, 95, 28).ForeColor = Muted;
             var pin = Add(new CheckBox { Text = "置顶", Checked = true }, 307, 12, 65, 28);
             pin.CheckedChanged += delegate { TopMost = pin.Checked; };
-            Add(contacts, 18, 52, 168, 28);
-            Command("＋ 联系人", 194, 49, 84, AddContact);
+            Add(contacts, 18, 52, 116, 28);
+            contacts.DropDownWidth = 320;
+            Command("＋ 联系人", 139, 49, 80, AddContact);
+            Command("资料", 224, 49, 56, EditNotes);
             history = Command("历史", 285, 49, 83, History);
             Caption("对方来信", 18, 92, 84, 30).Font = new Font(Font, FontStyle.Bold);
             Command("粘贴来信", 274, 91, 94, PasteMessage, true);
@@ -66,13 +68,11 @@ namespace Quick
 #endif
             incoming = Editor("对方来信", 130, 80);
             incoming.TextChanged += delegate { if (!rendering) Regenerate(); };
-            string[] examples = { "约时间", "谈报价", "问进度" };
-            Caption("示例", 18, 216, 44, 30).ForeColor = Muted;
-            for (int index = 0; index < examples.Length; index++)
-            {
-                int slot = index;
-                Command(examples[index], 62 + 74 * slot, 216, 70, () => Receive(Templates.Examples[slot]));
-            }
+#if QUICK_INTAKE
+            var intake = global::QuickIntake.Create(this, text => Receive(text), note => Notify(note));
+            intake.Text = "快捷取信";
+            Integration(intake, 18, 216, 144);
+#endif
             Command("清空", 301, 216, 67, () => incoming.Clear());
             reminder = Caption("", 18, 250, 350, 30);
             for (int index = 0; index < tones.Length; index++)
