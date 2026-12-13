@@ -1,5 +1,7 @@
 using System;
 using System.Drawing;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Forms;
 
 internal sealed class Sidebar : Form
@@ -8,6 +10,9 @@ internal sealed class Sidebar : Form
     private readonly string source;
     private float scale = 1;
     private string status = "等待识别";
+    private bool collapsed;
+    private bool expanded;
+    private Rectangle edge;
     private static readonly Color Ink = Color.FromArgb(30, 42, 50);
     private static readonly Color Muted = Color.FromArgb(89, 105, 115);
     private static readonly Color Accent = Color.FromArgb(0, 112, 87);
@@ -39,17 +44,51 @@ internal sealed class Sidebar : Form
 
     internal static Rectangle Place(Rectangle window, Rectangle work, int dpi)
     {
+        return Place(window, work, dpi, Enumerable.Empty<Rectangle>());
+    }
+
+    internal static Rectangle Place(Rectangle window, Rectangle work, int dpi, IEnumerable<Rectangle> blocked)
+    {
+        if (window.IsEmpty || dpi <= 0) return Rectangle.Empty;
         int width = 360 * dpi / 96;
         int gap = 8 * dpi / 96;
-        int left = window.Right + gap;
-        if (left + width > work.Right) left = window.Left - width - gap;
-        var panel = new Rectangle(left, window.Top, width, window.Height);
-        return work.Contains(panel) ? panel : Rectangle.Empty;
+        foreach (int left in new[] { window.Right + gap, window.Left - width - gap })
+        {
+            var panel = new Rectangle(left, window.Top, width, window.Height);
+            if (work.Contains(panel) && !blocked.Any(panel.IntersectsWith)) return panel;
+        }
+        return Rectangle.Empty;
+    }
+
+    internal void Fold(Rectangle area, int dpi)
+    {
+        if (area.IsEmpty || dpi <= 0) { Hide(); return; }
+        scale = dpi / 96f;
+        int width = (int)(68 * scale);
+        edge = new Rectangle(area.Right - width, area.Top + (int)(56 * scale), width, (int)(40 * scale));
+        collapsed = true;
+        ShowEdge();
+    }
+
+    private void ShowEdge()
+    {
+        var rect = expanded ? new Rectangle(edge.Right - (int)(285 * scale), edge.Top,
+            (int)(285 * scale), (int)(105 * scale)) : edge;
+        if (Bounds != rect) Bounds = rect;
+        if (!Visible) Show();
+        Invalidate();
+    }
+
+    protected override void OnClick(EventArgs args)
+    {
+        if (collapsed) { expanded = !expanded; ShowEdge(); }
+        base.OnClick(args);
     }
 
     internal void Display(Rectangle panel, int dpi, string label)
     {
         if (panel.IsEmpty) { Hide(); return; }
+        collapsed = expanded = false;
         scale = dpi / 96f;
         status = label;
         if (Bounds != panel) Bounds = panel;
@@ -72,6 +111,16 @@ internal sealed class Sidebar : Form
         int height = (int)(Height / scale);
         canvas.DrawRectangle(Pens.LightGray, 0, 0, Width - 1, Height - 1);
         using (var green = new SolidBrush(Accent)) canvas.FillRectangle(green, 1, 1, Width - 2, 3 * scale);
+        if (collapsed)
+        {
+            Label(canvas, expanded ? "跟窗已暂停  ·  点击收起" : "助手 ‹", 9, 14, Accent, true, 9);
+            if (expanded)
+            {
+                Label(canvas, "两侧空间不足，请还原或移动聊天窗。", 40, 13, Ink, false, 9);
+                Label(canvas, "恢复后会重新核对聊天内容。", 65, 13, Muted, false, 9);
+            }
+            return;
+        }
         Label(canvas, "IM-Helper", 18, 15, Ink, true);
         Label(canvas, "微信  /  只读", 18, 13, Accent, true, 248);
         var view = timeline.Current;

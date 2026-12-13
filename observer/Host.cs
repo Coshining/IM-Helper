@@ -9,6 +9,7 @@ using Microsoft.Win32;
 internal sealed class Host : ApplicationContext
 {
     private readonly Dictionary<IntPtr, Watch> watches = new Dictionary<IntPtr, Watch>();
+    private readonly Dictionary<IntPtr, Sidebar> edges = new Dictionary<IntPtr, Sidebar>();
     private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 120 };
     private readonly EventWaitHandle stop;
     private readonly IWindowSource source;
@@ -17,6 +18,7 @@ internal sealed class Host : ApplicationContext
     private readonly Demo demo;
     private DateTime refresh;
     private volatile bool locked;
+    private int interrupted;
     private bool disposed;
 
     internal Watch Find(IntPtr handle)
@@ -40,6 +42,7 @@ internal sealed class Host : ApplicationContext
 
     private void SessionChanged(object sender, SessionSwitchEventArgs change)
     {
+        Interlocked.Exchange(ref interrupted, 1);
         locked = change.Reason != SessionSwitchReason.SessionUnlock &&
             change.Reason != SessionSwitchReason.ConsoleConnect;
     }
@@ -51,9 +54,8 @@ internal sealed class Host : ApplicationContext
         foreach (var entry in watches.ToArray())
         {
             Target current;
-            var old = entry.Value.Target;
-            if (targets.TryGetValue(entry.Key, out current) && current.Pid == old.Pid &&
-                old.Kind == current.Kind && old.Caption == current.Caption) continue;
+            if (targets.TryGetValue(entry.Key, out current) && entry.Value.CanReuse(current)) continue;
+            RemoveEdge(entry.Key);
             entry.Value.Dispose();
             watches.Remove(entry.Key);
             Audit.Write("detached active=" + watches.Count);
@@ -66,16 +68,25 @@ internal sealed class Host : ApplicationContext
         }
     }
 
+    private void RemoveEdge(IntPtr handle)
+    {
+        Sidebar edge;
+        if (!edges.TryGetValue(handle, out edge)) return;
+        edge.Dispose();
+        edges.Remove(handle);
+    }
+
     private void Tick(object sender, EventArgs args)
     {
         if (stop.WaitOne(0) || (demo != null && demo.IsDisposed) || (pair != null && pair.Finished))
         {
             timer.Stop(); ExitThread(); return;
         }
-        if (locked)
+        if (Interlocked.Exchange(ref interrupted, 0) != 0 || locked)
         {
+            foreach (var handle in edges.Keys.ToArray()) RemoveEdge(handle);
             foreach (var watch in watches.Values) watch.Interrupt();
-            return;
+            if (locked) return;
         }
         if (DateTime.UtcNow >= refresh)
         {
@@ -90,13 +101,27 @@ internal sealed class Host : ApplicationContext
         {
             var area = areas[entry.Key];
             var panel = Rectangle.Empty;
-            if (!area.IsEmpty && (demo != null || watches.ContainsKey(foreground)))
-            {
-                panel = Sidebar.Place(area, Screen.FromRectangle(area).WorkingArea, Desktop.GetDpiForWindow(entry.Key));
-                if (areas.Values.Concat(slots).Any(rect => rect.IntersectsWith(panel))) panel = Rectangle.Empty;
-                if (!panel.IsEmpty) slots.Add(panel);
-            }
             var watch = entry.Value;
+            if (area.IsEmpty || (demo == null && !watches.ContainsKey(foreground)) || !watch.CanReuse(watch.Target))
+            {
+                RemoveEdge(entry.Key);
+                watch.Interrupt();
+                continue;
+            }
+            int dpi = Desktop.GetDpiForWindow(entry.Key);
+            var work = Screen.FromRectangle(area).WorkingArea;
+            panel = Sidebar.Place(area, work, dpi, areas.Values.Concat(slots));
+            if (panel.IsEmpty && pair == null && foreground == entry.Key)
+            {
+                watch.Interrupt();
+                Sidebar edge;
+                if (!edges.TryGetValue(entry.Key, out edge))
+                    edges.Add(entry.Key, edge = new Sidebar(new Timeline(), "折叠"));
+                edge.Fold(Rectangle.Intersect(area, work), dpi);
+                continue;
+            }
+            RemoveEdge(entry.Key);
+            if (!panel.IsEmpty) slots.Add(panel);
             if (pair != null && (entry.Key != foreground || watches.Count != 1 || panel.IsEmpty))
             {
                 watch.Interrupt();
@@ -114,6 +139,7 @@ internal sealed class Host : ApplicationContext
             disposed = true;
             SystemEvents.SessionSwitch -= SessionChanged;
             timer.Dispose();
+            foreach (var edge in edges.Values) edge.Dispose();
             foreach (var watch in watches.Values) watch.Dispose();
             if (demo != null) demo.Dispose();
             Audit.Write("stopped");
