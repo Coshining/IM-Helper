@@ -11,7 +11,7 @@ using IMHelper.App;
 
 namespace IMHelper.Replies.Checks
 {
-    internal sealed class ManagedChecks
+    internal sealed partial class ManagedChecks
     {
         private readonly CancellationTokenSource stop = new CancellationTokenSource();
         private DesktopScope scope;
@@ -174,6 +174,9 @@ namespace IMHelper.Replies.Checks
             Assert(Wait(pending).First == "" && !adapter.IsManagedCurrent(next), "revoked-in-flight");
             delayed.SetResult(new byte[0]);
             ClearConnection(new ReplyStore(folder, "managed-fixture"), service, settings, folder);
+            var roomStore = new ReplyStore(Path.Combine(folder, "group"), scope.Account);
+            roomStore.Configure(settings, "group-fake");
+            GroupChecks(roomStore, owner);
         }
 
         private void ClearConnection(ReplyStore store, CloudReplyService service, ReplySettings settings, string folder)
