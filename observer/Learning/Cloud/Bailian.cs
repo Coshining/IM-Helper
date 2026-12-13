@@ -87,6 +87,8 @@ namespace IMHelper.Learning
         public string status { get; set; }
         public string job_id { get; set; }
         public string finetuned_output { get; set; }
+        public Dataset[] training_datasets { get; set; }
+        public Dataset[] validation_datasets { get; set; }
         public string deployed_model { get; set; }
         public string model_name { get; set; }
         public string model { get; set; }

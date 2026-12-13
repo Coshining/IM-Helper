@@ -22,11 +22,12 @@ namespace IMHelper.Learning
             {
                 Data();
                 Protocol();
+                Lifecycle(args[0]);
                 return 0;
             }
             catch (Exception error)
             {
-                Console.WriteLine("FAIL " + error.GetType().Name + " " + error.StackTrace);
+                Console.WriteLine("FAIL " + error.GetType().Name + " " + error.HResult + " " + error.StackTrace);
                 return 1;
             }
         }
