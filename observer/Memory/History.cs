@@ -16,6 +16,11 @@ namespace IMHelper.Memory
             if (owners.TryGetValue(binding.Key, out owner) && owner == binding) owners.Remove(binding.Key);
         }
 
+        void Pause(string key)
+        {
+            foreach (var target in windows.Values.Where(item => item.Key == key)) Release(target);
+        }
+
         public HistoryView ReadHistory(Binding binding)
         {
             lock (gate) return new HistoryView(Load(binding));
@@ -57,7 +62,7 @@ namespace IMHelper.Memory
                 if (!data.HasGap) return;
                 data.HasGap = false;
                 Save(binding, data);
-                foreach (var target in windows.Values.Where(item => item.Key == binding.Key)) Release(target);
+                Pause(binding.Key);
             }
         }
 
@@ -87,6 +92,24 @@ namespace IMHelper.Memory
                 int start = overlap ?? (older ? -rows.Length : data.Rows.Count);
                 int prefix = Math.Max(0, -start);
                 int suffix = Math.Max(0, start + rows.Length - data.Rows.Count);
+                bool edited = false;
+                for (int index = prefix; index < rows.Length - suffix; index++)
+                {
+                    var stored = data.Rows[start + index];
+                    var observed = rows[index];
+                    if (!stored.Active || stored.NativeId == null || observed.NativeId == null) continue;
+                    if (stored.Direction != observed.Direction || stored.Speaker != observed.Speaker || stored.Kind != observed.Kind)
+                    {
+                        gap = true;
+                        continue;
+                    }
+                    if (stored.HasText(observed)) continue;
+                    gap = true;
+                    if (older || capture != Capture.Live || stored.State == SourceState.Corrected) continue;
+                    data.Items.RemoveAll(item => item.Sources.Contains(stored.Id));
+                    stored.Change(SourceState.Corrected, observed.Text);
+                    edited = true;
+                }
                 var ids = new HashSet<string>(data.Rows.Where(row => row.NativeId != null).Select(row => row.NativeId));
                 var before = new List<Message>();
                 var after = new List<Message>();
@@ -101,9 +124,10 @@ namespace IMHelper.Memory
                 data.Rows.InsertRange(0, before);
                 data.Rows.AddRange(after);
                 int added = before.Count + after.Count;
-                bool dirty = added != 0 || (gap && !data.HasGap);
+                bool dirty = edited || added != 0 || (gap && !data.HasGap);
                 data.HasGap |= gap;
-                if (data.HasGap || start + rows.Length < data.Rows.Count) Release(binding);
+                if (data.HasGap) Pause(binding.Key);
+                else if (start + rows.Length < data.Rows.Count) Release(binding);
                 else if (atBottom && !older) atTail.Add(binding);
                 if (dirty) Save(binding, data);
                 Guid[] incoming = live && overlap.HasValue && !data.HasGap ? Incoming(data, after) : new Guid[0];

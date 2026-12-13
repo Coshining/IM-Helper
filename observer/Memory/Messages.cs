@@ -75,7 +75,7 @@ namespace IMHelper.Memory
         [DataMember] public string Speaker { get; private set; }
         [DataMember] public string NativeId { get; private set; }
         [DataMember] public SourceState State { get; private set; }
-        [DataMember] string digest;
+        [DataMember] string digest, correctedDigest;
         public bool Active { get { return Text != null; } }
 
         internal Message(Observation row, Capture capture, long sequence, DateTimeOffset now)
@@ -98,17 +98,23 @@ namespace IMHelper.Memory
         {
             if (NativeId != null && row.NativeId != null) return NativeId == row.NativeId;
             if (Direction != row.Direction || Kind != row.Kind || Speaker != row.Speaker) return false;
-            if (digest != row.Digest && (State != SourceState.Corrected || Observation.Fingerprint(Text) != row.Digest)) return false;
+            if (!HasText(row)) return false;
             if (Precision == Precision.Unknown || row.Precision == Precision.Unknown) return true;
             long left = Observation.Start(Time.Value, Precision), right = Observation.Start(row.Time.Value, row.Precision);
             return left < right + Observation.Unit(row.Precision) && right < left + Observation.Unit(Precision);
         }
 
+        internal bool HasText(Observation row) { return digest == row.Digest || correctedDigest == row.Digest; }
+
         internal void Change(SourceState state, string replacement)
         {
+            if (replacement != null)
+            {
+                correctedDigest = Observation.Fingerprint(replacement);
+                Id = Guid.NewGuid();
+            }
             State = state;
             Text = replacement;
-            if (replacement != null) Id = Guid.NewGuid();
         }
 
         internal Message Copy() { return (Message)MemberwiseClone(); }

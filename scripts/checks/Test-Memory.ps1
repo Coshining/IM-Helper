@@ -180,6 +180,32 @@ static class MemoryChecks
         }
     }
 
+    static void NativeReplay(string path)
+    {
+        var old = new Observation(Direction.Peer,"改前",nativeId:"n1");
+        var changed = new Observation(Direction.Peer,"改后",nativeId:"n1");
+        var next = new Observation(Direction.Peer,"改后",nativeId:"n2");
+        using (var service = new MemoryService(path,true))
+        {
+            var one = service.Bind(first,direct,"原生","native");
+            var two = service.Bind(second,direct,"原生","native");
+            service.Merge(one,Capture.Baseline,true,old);
+            service.Merge(two,Capture.Resume,true,old);
+            service.TakeOwnership(two);
+            var id = service.ReadHistory(one).Messages.Single().Id;
+            service.Remember(one,MemoryKind.Fact,"原生","改前",new[]{id});
+            var edit = service.Merge(one,Capture.Live,true,changed,next);
+            Check(edit.HasGap && !edit.NewIncoming.Any() && !service.Owns(two,edit.Revision),"pause both");
+            Check(!service.ReadProfile(two).Any() && service.ReadHistory(two).Messages.All(row=>row.Text=="改后"),"native edit");
+            service.ConfirmCoverage(one);
+            Check(service.Merge(one,Capture.Resume,true,changed,next).Added == 0,"native replay");
+            var corrected = service.ReadHistory(one).Messages.First().Id;
+            service.DeleteSource(one,corrected);
+            Check(service.Merge(one,Capture.History,false,changed,next).Added == 0,"tombstone");
+            Check(service.ReadHistory(two).Messages.Single().NativeId == "n2","distinct ids");
+        }
+    }
+
     static int Main(string[] args)
     {
         try
@@ -190,6 +216,7 @@ static class MemoryChecks
             Identity(args[0]);
             Timeline(args[0]);
             Profile(args[0]);
+            NativeReplay(args[0]);
             Console.WriteLine(count);
             return 0;
         }
