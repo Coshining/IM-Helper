@@ -20,6 +20,7 @@ internal sealed class Snapshot
 
 internal sealed class Timeline
 {
+    private Bubble[] resumeAnchor;
     internal Snapshot Current { get; private set; }
     internal int Added { get; private set; }
     internal int Generation { get; private set; }
@@ -29,8 +30,18 @@ internal sealed class Timeline
     internal void Reset()
     {
         Current = null;
+        resumeAnchor = null;
         Added = 0;
+        Baseline = true;
         Generation++;
+    }
+
+    private static int Overlap(Bubble[] previous, Bubble[] next)
+    {
+        int length = Math.Min(previous.Length, next.Length);
+        while (length > 0 && !previous.Skip(previous.Length - length).SequenceEqual(next.Take(length)))
+            length--;
+        return length;
     }
 
     internal bool Accept(int generation, Snapshot next)
@@ -43,10 +54,20 @@ internal sealed class Timeline
         if (!Baseline)
         {
             var previous = Current.Rows;
-            int overlap = Math.Min(previous.Length, next.Rows.Length);
-            while (overlap > 0 && !previous.Skip(previous.Length - overlap).SequenceEqual(next.Rows.Take(overlap)))
-                overlap--;
-            if (previous.Length > 0 && overlap == 0) Baseline = true;
+            int overlap = Overlap(previous, next.Rows);
+            if (resumeAnchor != null)
+            {
+                Baseline = true;
+                if (Overlap(resumeAnchor, next.Rows) > 0 ||
+                    (next.Rows.Length > 0 && Overlap(next.Rows, resumeAnchor) == 0))
+                    resumeAnchor = null;
+            }
+            else if (previous.Length > 0 && (overlap == 0 || next.Rows.Length < previous.Length))
+            {
+                Baseline = true;
+                if (next.Rows.Length < previous.Length || Overlap(next.Rows, previous) > 0)
+                    resumeAnchor = previous;
+            }
             else Added = next.Rows.Length - overlap;
         }
         Current = next;
