@@ -71,6 +71,13 @@ namespace IMHelper.App
                 form.Controls.OfType<CheckBox>().Single().Checked = true; add.PerformClick();
                 var extra = host.ranges.Single();
                 AssertPrivacy(host.WindowCount == 4 && extra.Workspaces.Selected.Scope.Account == "other", "range-open");
+                var conflict = (ThreeWindows)extra.Source;
+                var original = conflict.Windows;
+                conflict.Windows = new[] { conflict.Frame(1, 2, false) };
+                bool rejected = false;
+                try { host.UpdateRanges(); } catch (InvalidOperationException) { rejected = true; }
+                AssertPrivacy(rejected && extra.Workspaces.Selected.Window == new IntPtr(4), "range-collision");
+                conflict.Windows = original;
                 extra.Disable.PerformClick(); host.Poll();
                 AssertPrivacy(host.WindowCount == 3 && extra.Scope.Stop.IsCancellationRequested &&
                     !source.Scope.Stop.IsCancellationRequested && first.Pane.Body.Text == "草稿甲", "range-stop");

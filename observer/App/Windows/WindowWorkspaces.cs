@@ -59,7 +59,6 @@ namespace IMHelper.App
             return turn != null && turn == Selected && windows.TryGetValue(turn.Window, out item) &&
                 item.Frame != null && item.Frame.Identity == turn.Identity && Valid(item.Frame);
         }
-        internal IEnumerable<IntPtr> Handles { get { return windows.Keys; } }
         internal int Count { get { return windows.Count; } }
         internal Workspace this[IntPtr handle] { get { return windows[handle]; } }
 
@@ -106,17 +105,22 @@ namespace IMHelper.App
             return item;
         }
 
-        internal void Update()
+        internal Action Prepare(HashSet<IntPtr> handles, HashSet<Snapshot> views)
         {
-            var frames = source.Windows ?? new ObservedChat[0];
+            var frames = (source.Windows ?? new ObservedChat[0]).ToArray();
             var valid = new Dictionary<IntPtr, ObservedChat>();
-            var views = new HashSet<Snapshot>();
             foreach (var frame in frames)
             {
-                if (frame == null || frame.Window == IntPtr.Zero || valid.ContainsKey(frame.Window) ||
+                if (frame == null || frame.Window == IntPtr.Zero || !handles.Add(frame.Window) ||
                     frame.View == null || !views.Add(frame.View)) throw new InvalidOperationException();
                 valid.Add(frame.Window, frame);
             }
+            return () => Update(frames, valid);
+        }
+
+        private void Update(ObservedChat[] frames, Dictionary<IntPtr, ObservedChat> valid)
+        {
+            if (disposed) return;
             foreach (var handle in windows.Keys.ToArray())
             {
                 ObservedChat frame;

@@ -91,14 +91,11 @@ namespace IMHelper.App
 
         private void UpdateRanges()
         {
-            workspaces.Update();
-            var seen = new HashSet<IntPtr>(workspaces.Handles);
-            foreach (var range in ranges.ToArray())
-            {
-                range.Workspaces.Update();
-                foreach (var handle in range.Workspaces.Handles)
-                    if (!seen.Add(handle)) throw new InvalidOperationException();
-            }
+            var handles = new HashSet<IntPtr>();
+            var views = new HashSet<Snapshot>();
+            var updates = new List<Action> { workspaces.Prepare(handles, views) };
+            foreach (var range in ranges.ToArray()) updates.Add(range.Workspaces.Prepare(handles, views));
+            foreach (var update in updates) update();
         }
 
         private void CloseRange(AdditionalRange range)
