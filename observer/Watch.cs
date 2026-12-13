@@ -101,7 +101,8 @@ internal sealed class Watch : IDisposable
             var proof = requireBinding ? binding : null;
             if (CheckFrame(source, expectedGeneration, expected) &&
                 (proof == null || (!proof.Revoked && proof.IsCurrent(Target, expectedGeneration, expected))) &&
-                CheckFrame(source, expectedGeneration, expected) && (proof == null || !proof.Revoked))
+                CheckFrame(source, expectedGeneration, expected) &&
+                (proof == null || ConfirmBinding(source, proof, expectedGeneration, expected)))
                 return !requireBinding || proof != null;
         }
         catch (System.ComponentModel.Win32Exception) { }
@@ -109,6 +110,13 @@ internal sealed class Watch : IDisposable
         finally { validating = false; }
         if (!disposed) Interrupt();
         return false;
+    }
+
+    private bool ConfirmBinding(Weixin source, IObservationBinding proof, int expectedGeneration, Snapshot expected)
+    {
+        return CanReuse(source.Resolve()) && StillBound(expectedGeneration, expected) &&
+            !proof.Revoked && proof.IsCurrent(Target, expectedGeneration, expected) &&
+            StillBound(expectedGeneration, expected) && !proof.Revoked;
     }
 
     private bool CheckFrame(Weixin source, int expectedGeneration, Snapshot expected)

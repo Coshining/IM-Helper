@@ -102,11 +102,31 @@ internal static class ObservationReplay
         internal Surface Source;
         internal Snapshot View;
         internal int Generation;
+        internal int Calls;
+        internal Action FinalCheck = delegate { };
         public bool Revoked { get; set; }
         public bool IsCurrent(Target target, int generation, Snapshot snapshot)
         {
-            return !Revoked && Desktop.Layers.Contains(Source) && target == Source.Target &&
+            bool current = !Revoked && Desktop.Layers.Contains(Source) && target == Source.Target &&
                 generation == Generation && snapshot == View;
+            if (++Calls == 2) FinalCheck();
+            return current;
+        }
+    }
+
+    private static void FinalBinding(Surface main, string name, Action<Watch, SyntheticBinding> change)
+    {
+        var binding = new SyntheticBinding { Source = main };
+        using (var watch = new Watch(main.Target, false, binding))
+        {
+            Tick(watch, main);
+            Finish(watch, main);
+            binding.View = watch.Preview;
+            binding.Generation = watch.Generation;
+            binding.FinalCheck = () => change(watch, binding);
+            bool accepted = watch.Revalidate(binding.Generation, binding.View);
+            Desktop.Foreground = main.Target.Handle;
+            Require(!accepted && binding.Calls == 2 && watch.Preview == null, "window.finalBinding" + name);
         }
     }
 
@@ -154,6 +174,9 @@ internal static class ObservationReplay
         FocusRoundTrip(surface);
         OnResolve = delegate { };
         MissingNotification(surface);
+        FinalBinding(surface, "Blur", (watch, proof) => Desktop.Foreground = IntPtr.Zero);
+        FinalBinding(surface, "Generation", (watch, proof) => watch.Interrupt());
+        FinalBinding(surface, "Revoked", (watch, proof) => proof.Revoked = true);
         BindingRevocation(surface);
         UnverifiedCounts(surface);
         foreach (var kind in new[] { Weixin.Classify("mmui::ChatSingleWindow", "A"), Weixin.Classify(qt, "A", true, true) })
