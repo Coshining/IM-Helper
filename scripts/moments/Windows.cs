@@ -1,5 +1,7 @@
 using System;
 using System.Threading;
+using System.Linq;
+using System.Windows.Forms;
 using IMHelper.App;
 using IMHelper.Moments;
 
@@ -30,6 +32,12 @@ static partial class Checks
         var gate = new DesktopGate(() => tick);
         using (var cancel = new CancellationTokenSource())
         {
+            using (var panel = new MomentsPanel("合成甲", "合成乙", false, true, cancel.Token, gate))
+            {
+                var tabs = panel.Controls.OfType<TabControl>().Single();
+                Check(tabs.TabCount == 3 && tabs.SelectedTab.Text == "授权与设置", "管理页默认关闭");
+                Check(tabs.TabPages[0].Text == "动态中心" && tabs.TabPages[1].Text == "跟进日报", "管理页入口");
+            }
             var fake = new Fake();
             var poll = new Poll(gate, cancel.Token, book, Start);
             poll.Run(fake);

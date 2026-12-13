@@ -1,0 +1,148 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Win32;
+using IMHelper.App;
+
+namespace IMHelper.Moments
+{
+    internal sealed partial class MomentsPanel : UserControl
+    {
+        readonly DesktopGate gate;
+        readonly string account, contact;
+        readonly bool group, synthetic;
+        readonly CancellationToken stop;
+        readonly Vault vault;
+        readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 3000 };
+        readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill };
+        readonly Label state = new Label { Dock = DockStyle.Top, Height = 56, UseMnemonic = false, Padding = new Padding(8) };
+        Book book;
+        NotifyIcon tray;
+        CancellationTokenSource running;
+        DateTime due;
+        bool locked, failed;
+
+        internal MomentsPanel(string account, string contact, bool group, bool synthetic, CancellationToken stop, DesktopGate gate)
+        {
+            this.account = account; this.contact = contact; this.group = group; this.synthetic = synthetic;
+            this.stop = stop; this.gate = gate;
+            if (stop.IsCancellationRequested) return;
+            if (!synthetic) vault = new Vault(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "IMHelper", "Moments"), account);
+            try
+            {
+                book = synthetic ? new Book() : vault.Read();
+                if (book.Advance(DateTime.Now)) vault.Write(book);
+                Controls.Add(tabs); Controls.Add(state);
+                BuildList(); BuildReports(); BuildSettings();
+                tabs.SelectedIndex = book.Rules.Enabled ? 0 : 2;
+                due = book.LastTry.AddMinutes(book.Rules.Interval);
+                RefreshViews();
+                if (!synthetic)
+                {
+                    SystemEvents.SessionSwitch += Switch;
+                    timer.Tick += (sender, args) => Tick();
+                    timer.Start();
+                }
+            }
+            catch { Dispose(); throw; }
+        }
+
+        void Switch(object sender, SessionSwitchEventArgs args)
+        {
+            if (IsDisposed || stop.IsCancellationRequested) return;
+            if (args.Reason == SessionSwitchReason.SessionLock || args.Reason == SessionSwitchReason.RemoteDisconnect)
+            {
+                locked = true; Cancel(); Visible = false;
+                if (tray != null) tray.Visible = false;
+            }
+            if (args.Reason == SessionSwitchReason.SessionUnlock) { locked = false; Visible = true; }
+        }
+
+        void Cancel() { if (running != null) running.Cancel(); }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                Cancel(); timer.Dispose();
+                if (!synthetic) SystemEvents.SessionSwitch -= Switch;
+                if (tray != null) tray.Dispose();
+                if (vault != null) vault.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        bool Active { get { return !IsDisposed && !locked && !failed && !stop.IsCancellationRequested; } }
+
+        void Status()
+        {
+            string last = book.Complete == default(DateTime) ? "尚无" : book.Complete.ToString("MM-dd HH:mm:ss");
+            state.Text = account + "　·　" + book.Status + "\r\n上次完整检查：" + last + "　未读 " +
+                book.Posts.Count(item => !item.Read && !item.Ignored) + (book.Rules.Enabled ?
+                "　每 " + book.Rules.Interval + " 分钟定时检查（非实时）" : "");
+        }
+
+        bool Save(bool render = true)
+        {
+            if (!Active) return false;
+            try
+            {
+                if (!synthetic) vault.Write(book);
+            }
+            catch (Exception)
+            {
+                failed = true; Cancel(); timer.Stop(); tabs.Visible = false;
+                state.Text = "加密保存失败，已暂停。更改可能未落盘，请检查存储后重新打开。";
+                return false;
+            }
+            if (render) RefreshViews();
+            return true;
+        }
+
+        void Notify(string text)
+        {
+            try
+            {
+                if (tray == null) tray = new NotifyIcon { Icon = SystemIcons.Information, Text = "朋友圈" };
+                tray.Visible = true;
+                tray.ShowBalloonTip(5000, "朋友圈", text, ToolTipIcon.Info);
+            }
+            catch (Exception) { state.Text = "通知不可用，请在动态中心查看"; }
+        }
+
+        async void Tick()
+        {
+            if (!Active || !book.Rules.Enabled || synthetic) return;
+            var now = DateTime.Now;
+            bool changed = book.Advance(now);
+            string notice = book.TakeNotice(now);
+            if ((changed || notice != null) && !Save(changed)) return;
+            if (notice != null) Notify(notice);
+            if (running != null || now < due) return;
+            using (var current = CancellationTokenSource.CreateLinkedTokenSource(stop))
+            {
+                running = current;
+                current.CancelAfter(20000);
+                var window = new WeixinFeed(book.Rules, account);
+                var poll = new Poll(gate, current.Token, book, now);
+                try
+                {
+                    await Task.Run(() => poll.Run(window));
+                    if (!Active || current.IsCancellationRequested && DateTime.Now < now.AddSeconds(20)) return;
+                    poll.Apply(book);
+                    due = poll.Failure != null ? now.AddSeconds(30) : now.AddMinutes(book.Rules.Interval);
+                    Save();
+                    Audit.Write("moments v1 round=" + Guid.NewGuid().ToString("N") + " complete=" + (book.Complete == now) +
+                        " ms=" + (long)(DateTime.Now - now).TotalMilliseconds);
+                }
+                catch (Exception) { if (Active) { due = now.AddMinutes(1); state.Text = "检查中断，请核对本机环境"; } }
+                finally { running = null; }
+            }
+        }
+    }
+}

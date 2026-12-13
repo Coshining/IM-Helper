@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param()
+param([switch]$CheckHost)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -28,6 +28,15 @@ try {
     $result = & $exe (Join-Path $bin ([Guid]::NewGuid().ToString('N')))
     if ($LASTEXITCODE) { throw ($result -join "`n") }
     Write-State ('pass checks=' + [int]$result)
+    if ($CheckHost) {
+        $refs += @('System.Security','System.Runtime.Serialization','System.IO.Compression',
+            'System.IO.Compression.FileSystem','System.Xml.Linq','System.Net.Http') | ForEach-Object { "/r:$_.dll" }
+        $sources = @(Get-ChildItem -LiteralPath (Join-Path $root 'observer') -Filter '*.cs' -Recurse -File | ForEach-Object FullName)
+        $hostExe = Join-Path $bin 'HostBuild.exe'
+        & "$framework/csc.exe" /nologo /define:IMHELPER_APP /langversion:5 /codepage:65001 /target:winexe /platform:x64 /warnaserror "/out:$hostExe" @refs @sources
+        if ($LASTEXITCODE) { throw 'Host build failed' }
+        Write-State 'host built only'
+    }
 } catch {
     Write-State 'failed'
     throw
