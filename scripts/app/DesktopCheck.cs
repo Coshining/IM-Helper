@@ -31,6 +31,7 @@ internal static class DesktopCheck
                 {
                     Require(SetThreadDesktop(isolated), "isolated");
                     CheckGate();
+                    CheckPositions();
                     VerifyHost(stop);
                 }
                 catch (Exception error) { failure = error; }
@@ -80,7 +81,7 @@ internal static class DesktopCheck
         internal void Advance(int round)
         {
             var identity = new VerifiedIdentity("fixture", Scope.Account, Scope.Contact, false, null,
-                1, round, round, Scope.Stop, () => Active);
+                1, round, round, Scope.Stop, () => Active, round);
             Current = new ObservedChat(new Snapshot("fixture", new Bubble(false, "你好")), IntPtr.Zero,
                 round, round == 1, identity);
         }
@@ -95,6 +96,37 @@ internal static class DesktopCheck
         }
         public void Invalidate(DesktopTurn turn) { Invalidated++; Managed = 0; }
         public void Pause() { Managed = 0; }
+    }
+
+    private static void CheckPositions()
+    {
+        using (var lifetime = new CancellationTokenSource())
+        {
+            var modules = new DesktopModules();
+            int count = 0;
+            modules.Observed += delegate { count++; };
+            var scope = new DesktopScope("fixture", "peer", false, false, lifetime.Token);
+            Func<int, int, long, ObservedChat> frame = (window, round, position) => {
+                var proof = new VerifiedIdentity("fixture", scope.Account, scope.Contact, false, null,
+                    window, round, round, lifetime.Token, () => true, position);
+                return new ObservedChat(new Snapshot("peer", new Bubble(false, "你好")), new IntPtr(window), round, false, proof);
+            };
+            using (var left = new ReplyPane(modules))
+            using (var right = new ReplyPane(modules))
+            {
+                modules.Actions = new Fixture();
+                left.Bind(scope, frame(1, 2, 15), () => true, false);
+                right.Bind(scope, frame(2, 3, 15), () => true, false);
+                Require(count == 1 && left.Current != null && right.Current != null && right.Body.Text == left.Body.Text, "dual-display");
+                Require(left.Commands[DesktopAction.Manage].Enabled && !right.Commands[DesktopAction.Manage].Enabled, "single-owner");
+                right.Bind(scope, frame(2, 4, 16), () => true, false);
+                Require(count == 2 && right.Commands[DesktopAction.Manage].Enabled && !modules.OwnsPosition(left.Current), "same-text-new-position");
+                left.Bind(scope, frame(1, 5, 14), () => true, false);
+                Require(count == 2 && !left.Commands[DesktopAction.Confirm].Enabled, "older-position");
+                left.Bind(scope, frame(1, 6, 0), () => true, false);
+                Require(count == 2 && left.Copy.Enabled && !left.Commands[DesktopAction.Manage].Enabled, "no-anchor");
+            }
+        }
     }
 
     private static void VerifyHost(EventWaitHandle stop)

@@ -29,7 +29,7 @@ namespace IMHelper.App
         private CancellationTokenSource lifetime;
         private Func<bool> validate;
         private Suggestions choices;
-        private bool busy, second, updating;
+        private bool busy, second, updating, ownsRound;
 
         internal ReplyPane(DesktopModules modules)
         {
@@ -93,7 +93,7 @@ namespace IMHelper.App
             if (lifetime != null) { lifetime.Cancel(); lifetime.Dispose(); lifetime = null; }
             if (!successor && old != null && modules.Actions != null) modules.Actions.Invalidate(old);
             validate = null; choices = null; Buffer = null;
-            busy = second = false;
+            busy = second = ownsRound = false;
             Title.Text = "等待核对当前会话";
             Body.Clear(); Body.ClearUndo(); Incoming.Text = Feedback.Text = Basis.Text = Limit.Text = "";
             Commands[DesktopAction.Confirm].Text = "确认发送";
@@ -120,9 +120,9 @@ namespace IMHelper.App
                 (last.Own ? "本人：" : "来信：") + last.Text);
             Commands[DesktopAction.Confirm].Text = (demo ? "演练确认给 " : "确认发送给 ") + chat.View.Title;
             if (last != null && !last.Own) Local(last.Text);
-            if (turn.Verified) modules.Publish(turn);
+            ownsRound = demo || modules.Publish(turn);
             var feed = modules.Actions as IDecisionFeed;
-            if (feed != null && (turn.Verified || demo) && last != null)
+            if (feed != null && ownsRound && last != null)
                 feed.Incoming(turn, () => Valid(turn), message => { if (Current == turn) Feedback.Text = message; });
             RefreshButtons();
         }
@@ -154,7 +154,8 @@ namespace IMHelper.App
         private bool Valid(DesktopTurn turn)
         {
             return turn != null && Current == turn && !turn.Stop.IsCancellationRequested && validate() &&
-                (turn.Identity == null || turn.Verified);
+                (turn.Identity == null || turn.Verified) &&
+                (!ownsRound || turn.Scope.Synthetic || modules.OwnsPosition(turn));
         }
 
         private bool Check(DesktopTurn turn)
@@ -171,12 +172,13 @@ namespace IMHelper.App
             Body.ReadOnly = !ready;
             Copy.Enabled = ready && !String.IsNullOrWhiteSpace(Body.Text) && Body.Text.IndexOf('\0') < 0;
             Alternate.Enabled = ready && choices != null && !String.IsNullOrWhiteSpace(choices.Second);
-            Generate.Enabled = ready && modules.Replies != null && (turn.Scope.Synthetic || turn.Verified);
+            Generate.Enabled = ready && ownsRound && modules.Replies != null && (turn.Scope.Synthetic || turn.Verified);
             Limit.Text = "";
             foreach (var pair in Commands)
             {
                 string reason = !ready ? "" : modules.Actions == null ? "审批与发送模块未接入。" :
                     !turn.Scope.Synthetic && !turn.Verified ? "身份未核验，仅本地预览；不出机、不发送。" :
+                    !ownsRound ? "缺少可核验的消息位置或本轮已由其他窗口处理，仅供本机预览。" :
                     modules.Actions.BlockReason(turn, pair.Key);
                 bool needsBody = pair.Key == DesktopAction.Approve || pair.Key == DesktopAction.Confirm;
                 pair.Value.Enabled = ready && String.IsNullOrEmpty(reason) && (!needsBody || Copy.Enabled);
@@ -187,7 +189,7 @@ namespace IMHelper.App
         private async void GenerateNow()
         {
             var turn = Current;
-            if (busy || !Check(turn)) return;
+            if (busy || !ownsRound || !Check(turn)) return;
             busy = true; RefreshButtons(); Feedback.Text = "正在生成，暂不可提交…";
             try
             {
@@ -211,7 +213,7 @@ namespace IMHelper.App
         private async void Execute(DesktopAction action)
         {
             var turn = Current;
-            if (busy || !Check(turn)) return;
+            if (busy || !ownsRound || !Check(turn)) return;
             string body = Body.Text;
             busy = true; RefreshButtons();
             try

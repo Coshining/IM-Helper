@@ -48,15 +48,20 @@ namespace IMHelper.App
     {
         internal readonly string Plugin, Account, Contact, Speaker;
         internal readonly bool Group;
-        internal readonly long Binding, Round, Revision;
+        internal readonly long Binding, Round, Revision, SourcePosition;
         internal readonly CancellationToken Revoked;
         private readonly Func<bool> recheck;
 
         internal VerifiedIdentity(string plugin, string account, string contact, bool group, string speaker,
             long binding, long round, long revision, CancellationToken revoked, Func<bool> recheck)
+            : this(plugin, account, contact, group, speaker, binding, round, revision, revoked, recheck, 0) { }
+
+        internal VerifiedIdentity(string plugin, string account, string contact, bool group, string speaker,
+            long binding, long round, long revision, CancellationToken revoked, Func<bool> recheck, long sourcePosition)
         {
             Plugin = plugin; Account = account; Contact = contact; Group = group; Speaker = speaker;
             Binding = binding; Round = round; Revision = revision; Revoked = revoked; this.recheck = recheck;
+            SourcePosition = sourcePosition;
         }
 
         internal bool Valid(DesktopScope scope)
@@ -131,9 +136,37 @@ namespace IMHelper.App
             if (notify != null) notify(scope);
         }
 
-        internal void Publish(DesktopTurn turn)
+        private readonly Dictionary<Tuple<string, string, string, bool>, long> positions =
+            new Dictionary<Tuple<string, string, string, bool>, long>();
+
+        internal bool Publish(DesktopTurn turn)
         {
-            if (Observed != null && turn.Verified) Observed(turn);
+            if (turn == null || !turn.Verified || turn.View == null || turn.View.Rows == null ||
+                turn.View.Rows.Length == 0) return false;
+            var proof = turn.Identity;
+            if (proof.SourcePosition <= 0)
+            {
+                if (turn.Baseline && Observed != null) Observed(turn);
+                return false;
+            }
+            var key = Tuple.Create(proof.Plugin, proof.Account, proof.Contact, proof.Group);
+            lock (positions)
+            {
+                long latest;
+                if (positions.TryGetValue(key, out latest) && proof.SourcePosition <= latest) return false;
+                positions[key] = proof.SourcePosition;
+            }
+            if (Observed != null) Observed(turn);
+            return OwnsPosition(turn);
+        }
+
+        internal bool OwnsPosition(DesktopTurn turn)
+        {
+            if (turn == null || !turn.Verified) return false;
+            var proof = turn.Identity;
+            var key = Tuple.Create(proof.Plugin, proof.Account, proof.Contact, proof.Group);
+            long latest;
+            lock (positions) return positions.TryGetValue(key, out latest) && latest == proof.SourcePosition;
         }
 
         internal void Enrich(DesktopTurn turn, ReplyContext context)
