@@ -17,6 +17,7 @@ namespace IMHelper.Decisions.Checks
             assertions = 0;
             ReviewCases();
             Recovery(directory);
+            Reviews(directory);
             return "assertions=" + assertions;
         }
 
