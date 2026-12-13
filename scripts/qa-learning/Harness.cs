@@ -55,6 +55,8 @@ namespace IMHelper.Learning
                 switch (args[1])
                 {
                     case "import": ImportCases(); break;
+                    case "submit": SubmitCases(); break;
+                    case "resume": ResumeCases(); break;
                     default: throw new ArgumentException();
                 }
                 Console.WriteLine("SUMMARY {0} checks={1} failed={2}", args[1], checks, failed);
