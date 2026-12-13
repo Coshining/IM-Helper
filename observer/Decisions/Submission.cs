@@ -30,7 +30,7 @@ namespace IMHelper.Decisions
                 Session session = Current(target);
                 if (session == null || intent == Guid.Empty || session.Intent != intent ||
                     (session.State != Stage.Countdown && session.State != Stage.Confirmed) ||
-                    session.Record.Unsettled != null || target.Round <= session.Record.ClosedRound) return null;
+                    session.Record.Unsettled != null || session.Record.Closed) return null;
                 if (host == connector || first == null || second == null || !Bound(first, session) || !Bound(second, session)
                     || first.TailPosition != second.TailPosition)
                 {
@@ -62,6 +62,7 @@ namespace IMHelper.Decisions
                     Limited(session) || sessions.Values.Any(other => other.State == Stage.Confirmed))) return null;
                 DateTime expires = managed && session.End < visible.ExpiresUtc ? session.End : visible.ExpiresUtc;
                 var operation = new Operation { Id = intent, Source = session.Source, Target = target,
+                    SourcePosition = session.Record.SourcePosition,
                     ApprovedUtc = session.Approved, ExpiresUtc = expires, Digest = visible.Digest,
                     TailPosition = first.TailPosition, Status = Stage.Submitting, StartedUtc = now };
                 session.Record.History.Add(operation);
@@ -80,8 +81,9 @@ namespace IMHelper.Decisions
             dirty = true;
             if (status == Stage.Echoed)
             {
-                session.Record.ClosedRound = Math.Max(session.Record.ClosedRound, operation.Target.Round);
-                session.Record.Items.RemoveAll(item => item.Target.Matches(operation.Target));
+                session.Record.Close(operation.Target, operation.SourcePosition);
+                session.Record.Items.RemoveAll(item => item.SourcePosition == operation.SourcePosition &&
+                    item.Target.Matches(operation.Target));
                 session.Reason = "界面已回显，不代表送达";
             }
             else

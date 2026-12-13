@@ -33,7 +33,6 @@ namespace IMHelper.App
         private Func<bool> recheck;
         private CancellationTokenSource active;
         private long sequence;
-        private long lastSourcePosition;
         private bool submitting;
         private System.Windows.Forms.Timer timer;
         private NotifyIcon notification;
@@ -105,6 +104,7 @@ namespace IMHelper.App
                 return "请先核验账号和联系人，识别预览不能代发";
             var key = data.Target;
             var identity = turn.Identity;
+            if (identity.SourcePosition <= 0) return "缺少可核验的消息位置";
             if (key.Account != identity.Account || key.Chat != identity.Contact || key.Group != identity.Group ||
                 key.Binding != identity.Binding || key.Round != identity.Round || key.Context != identity.Revision ||
                 key.Speaker != identity.Speaker) return "账号、对象或轮次已变更";
@@ -135,10 +135,8 @@ namespace IMHelper.App
                 var check = Inspect(turn);
                 string problem = Validate(turn, check);
                 if (problem != null) return problem;
-                if (current != null && current != turn && !current.Stop.IsCancellationRequested &&
-                    ((turn.Scope.Synthetic && turn.Window != current.Window && turn.Generation <= current.Generation) ||
-                    (!turn.Scope.Synthetic && check.Target.Round <= context.Target.Round &&
-                    check.Target.Context <= context.Target.Context))) return "本轮已由另一窗口处理";
+                if (current != null && current != turn && turn.Scope.Synthetic && !current.Stop.IsCancellationRequested &&
+                    turn.Window != current.Window && turn.Generation <= current.Generation) return "本轮已由另一窗口处理";
                 if (action == DesktopAction.Manage && check != null && (!check.Continuous || !check.DetectsIntervention))
                     return "无法持续观察或不能检测人工接管";
                 if (submitting) return "有提交正在核查，请勿重复操作";
@@ -158,12 +156,17 @@ namespace IMHelper.App
                 }
                 if (turn == current) { recheck = verify; if (status != null) publish = status; return; }
                 long position = turn.Scope.Synthetic ? 0 : turn.Identity.SourcePosition;
-                if (position > 0 && position <= lastSourcePosition) return;
                 Open(turn.Scope);
+                if (position > 0 && !engine.AcceptsPosition(scope.Contact, turn.Identity.Plugin, position)) return;
                 Cancel();
                 var data = scope.Synthetic ? Synthetic(turn) : Inspect(turn);
                 if (Validate(turn, data) != null) { Pause(); return; }
-                if (position > 0) lastSourcePosition = position;
+                data.Round = data.Round.Copy();
+                if (position > 0)
+                {
+                    data.Round.SourcePosition = position;
+                    data.Round.SourcePlugin = turn.Identity.Plugin;
+                }
                 if (turn.Baseline && data.Round.Origin == Origin.Live) data.Round.Origin = Origin.Baseline;
                 current = turn; context = data; recheck = verify; publish = status;
                 active = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop, turn.Stop,

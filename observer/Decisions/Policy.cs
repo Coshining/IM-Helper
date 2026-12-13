@@ -17,6 +17,8 @@ namespace IMHelper.Decisions
 
     public sealed class Incoming
     {
+        internal long SourcePosition { get; set; }
+        internal string SourcePlugin { get; set; }
         public Origin Origin;
         public Mention Mention;
         public DateTime ReceivedUtc;

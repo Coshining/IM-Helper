@@ -87,6 +87,7 @@ namespace IMHelper.Decisions
     [Serializable]
     public sealed class Operation
     {
+        public long SourcePosition { get; internal set; }
         public Guid Id { get; internal set; }
         public Stamp Target { get; internal set; }
         public Authority Source { get; internal set; }
@@ -104,6 +105,7 @@ namespace IMHelper.Decisions
     [Serializable]
     public sealed class Pending
     {
+        public long SourcePosition { get; internal set; }
         public Guid Id { get; internal set; }
         public Stamp Target { get; internal set; }
         public string Matter { get; internal set; }

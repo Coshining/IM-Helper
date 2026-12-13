@@ -13,6 +13,23 @@ namespace IMHelper.Decisions
     {
         internal Stamp Latest { get; set; }
         internal long ClosedRound { get; set; }
+        internal long SourcePosition { get; set; }
+        internal string SourcePlugin { get; set; }
+        private long closedPosition;
+        internal bool Closed
+        {
+            get { return SourcePosition > 0 ? SourcePosition <= closedPosition : Latest.Round <= ClosedRound; }
+        }
+        internal bool Accepts(string plugin, long position)
+        {
+            return position > SourcePosition && !String.IsNullOrWhiteSpace(plugin) &&
+                (SourcePosition == 0 || SourcePlugin == plugin);
+        }
+        internal void Close(Stamp target, long position)
+        {
+            if (position > 0) closedPosition = Math.Max(closedPosition, position);
+            else ClosedRound = Math.Max(ClosedRound, target.Round);
+        }
         internal Stage Status;
         internal List<Pending> Items = new List<Pending>();
         internal List<Operation> History = new List<Operation>();

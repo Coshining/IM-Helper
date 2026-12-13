@@ -5,6 +5,12 @@ namespace IMHelper.Decisions
 {
     public sealed partial class DecisionEngine
     {
+        internal bool AcceptsPosition(string chat, string plugin, long position)
+        {
+            return Run(() => !paused.HasValue && (!sessions.ContainsKey(chat) ||
+                sessions[chat].Record.Accepts(plugin, position)));
+        }
+
         public bool CanGenerate(Stamp target)
         {
             return Run(() =>
@@ -70,20 +76,26 @@ namespace IMHelper.Decisions
                 Stamp prior = session.Target;
                 Cursor record = session.Record;
                 bool live = turn.Origin == Origin.Live;
-                if (prior != null && (prior.Group != target.Group || target.Round < prior.Round ||
+                if (prior != null && prior.Group != target.Group) return false;
+                if (record.SourcePosition > 0)
+                {
+                    if (!record.Accepts(turn.SourcePlugin, turn.SourcePosition)) return false;
+                }
+                else if (prior != null && (target.Round < prior.Round || target.Round <= record.ClosedRound ||
                     target.Context < prior.Context || (target.Context == prior.Context &&
                     (session.Turn != null || !target.Matches(prior) || live)))) return false;
                 bool other = prior != null && target.Group && prior.Speaker != target.Speaker;
                 bool interrupted = other && session.Eligible;
-                bool sameRound = prior != null && prior.Round == target.Round;
+                bool sameRound = turn.SourcePosition == 0 && prior != null && prior.Round == target.Round;
                 bool continuing = sameRound && session.Personal;
                 session.Invalidate("来信已更新", !target.SameScope(prior) || !live);
                 session.Turn = null;
+                record.SourcePosition = turn.SourcePosition; record.SourcePlugin = turn.SourcePlugin;
                 record.Latest = target; dirty = true;
-                if (record.Unsettled != null || target.Round <= record.ClosedRound) return false;
+                if (record.Unsettled != null || record.Closed) return false;
                 if (turn.AlreadyAnswered || turn.Origin == Origin.Self || turn.Origin == Origin.System)
                 {
-                    record.ClosedRound = target.Round;
+                    record.Close(target, record.SourcePosition);
                     record.Status = session.State = Stage.Handled;
                     return false;
                 }
@@ -122,7 +134,7 @@ namespace IMHelper.Decisions
             {
                 Session session = Current(target);
                 if (session == null || session.Turn == null || session.Record.Unsettled != null ||
-                    target.Round <= session.Record.ClosedRound) return null;
+                    session.Record.Closed) return null;
                 bool automatic = session.Eligible && session.State == Stage.Drafting;
                 session.Invalidate("已重新拟稿", false);
                 Assessment review = Policy.Review(session.Turn, draft, target.Group, now, forbidden);

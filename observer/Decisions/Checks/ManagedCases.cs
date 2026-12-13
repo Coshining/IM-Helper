@@ -36,6 +36,8 @@ namespace IMHelper.Decisions.Checks
 
         private static void ManagedCases(string directory)
         {
+            AlternateWindows(directory);
+            OrderedEchoes(directory);
             foreach (string branch in new[] { "risk", "valid", "unsupported", "revoked", "faq" })
             using (var stop = new CancellationTokenSource())
             {
@@ -87,6 +89,77 @@ namespace IMHelper.Decisions.Checks
                 if (branch == "valid" || branch == "faq")
                     Expect(status.Contains(mock.Answer) && router.Managed == 1 && router.Pending == 0, "托管终稿与依据复核");
                 else Expect(router.Pending == 1 && router.Managed == 0, "撤销、重大或不可靠结果转人工");
+                router.Pause();
+            }
+        }
+
+        private static void OrderedEchoes(string directory)
+        {
+            var clock = new Clock();
+            var path = Path.Combine(directory, "ordered");
+            var high = Key("ordered", 111);
+            var low = Key("ordered", 12);
+            var incoming = clock.Live();
+            incoming.SourcePlugin = "virtual";
+            incoming.SourcePosition = 11;
+            using (var engine = new DecisionEngine(path, high.Account, clock))
+            {
+                Expect(engine.Observe(high, incoming), "副窗来源位置 11");
+                var old = engine.Present(high, Reply());
+                Expect(engine.Confirm(old, Authority.Confirm), "确认前一位置");
+                var op = Begin(engine, old, engine.Read(high.Chat).Intent);
+                Expect(op.SourcePosition == 11 && engine.ObserveEcho(Bubble(old, op.Id)), "已回显位置 11");
+                incoming.SourcePosition = 12;
+                Expect(engine.Observe(low, incoming) && !engine.Confirm(old, Authority.Confirm), "较小本地轮次仍接受新位置");
+                var preview = engine.Present(low, Reply());
+                Expect(preview.Target.Round == 12 && engine.Confirm(preview, Authority.Confirm), "保留原始轮次");
+                var intent = engine.Read(low.Chat).Intent;
+                var wrong = Verify(preview);
+                wrong.Target = new Stamp(low.Account, low.Chat, 12, 12, 1, 1, 2);
+                Expect(engine.TryBegin(low, intent, Verify(preview), wrong) == null, "位置正确不覆盖授权变化");
+            }
+            using (var engine = new DecisionEngine(path, high.Account, clock))
+            {
+                Expect(!engine.Observe(high, incoming), "重启拒绝同位置高轮次");
+                incoming.SourcePosition = 11;
+                Expect(!engine.Observe(high, incoming), "重启拒绝旧位置");
+                incoming.SourcePosition = 13; incoming.SourcePlugin = "other";
+                Expect(!engine.Observe(high, incoming), "不可跨插件比较来源位置");
+                incoming.SourcePlugin = "virtual";
+                Expect(engine.Observe(Key("ordered", 13), incoming), "重启接收同插件新位置");
+            }
+        }
+
+        private static void AlternateWindows(string directory)
+        {
+            var clock = new Clock();
+            var provider = new VirtualProvider();
+            var modules = new DesktopModules { Replies = provider, WriteDriver = provider };
+            var router = new DecisionRouter(modules, Path.Combine(directory, "alternate"), clock);
+            using (var stop = new CancellationTokenSource())
+            {
+                var scope = new DesktopScope("review", "alternate", false, false, stop.Token);
+                DesktopTurn second = null;
+                for (int position = 10; position <= 12; position++)
+                {
+                    int local = position == 11 ? 111 : position;
+                    var turn = new DesktopTurn(scope, new IntPtr(position == 11 ? 2 : 1), local,
+                        Sample(scope, local, "你好").View, stop.Token, position == 10);
+                    turn.Identity = new VerifiedIdentity("virtual", scope.Account, scope.Contact, false, null,
+                        1, local, local, stop.Token, () => true, position);
+                    provider.Data = new WriteContext { Target = Key(scope.Contact, local), IdentityVerified = true,
+                        Authorized = true, W3 = true, W4 = true, Continuous = true, DetectsIntervention = true,
+                        Round = clock.Live() };
+                    Expect(modules.Publish(turn), "交替窗口首次发布");
+                    router.Incoming(turn, () => modules.OwnsPosition(turn), null);
+                    if (position == 10) router.ExecuteAsync(turn, DesktopAction.Manage, null, () => true).Wait();
+                    if (position == 11) second = turn;
+                    Expect(provider.Calls == position - 10, "alternate.second 可信位置 " + position);
+                    Expect(router.BlockReason(turn, DesktopAction.Confirm) == null, "最新窗口拥有轮次");
+                }
+                Expect(router.BlockReason(second, DesktopAction.Approve) != null, "副窗旧批准必须失效");
+                router.ExecuteAsync(second, DesktopAction.TakeOver, null, () => true).Wait();
+                Expect(router.Managed == 1 && provider.Calls == 2, "副窗旧操作不能接管最新一轮");
                 router.Pause();
             }
         }

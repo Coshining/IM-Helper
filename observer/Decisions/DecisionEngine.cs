@@ -172,7 +172,8 @@ namespace IMHelper.Decisions
                 notices.Add(new Notice(item.Id, false));
             }
             if (item.Target != null && item.Target.Round != session.Target.Round) item.PreviousRound = item.Target.Round;
-            item.Target = session.Target; item.Revision++; item.UpdatedUtc = now;
+            item.Target = session.Target; item.SourcePosition = session.Record.SourcePosition;
+            item.Revision++; item.UpdatedUtc = now;
             item.Trigger = String.Join("\n", new[] { turn.WholeRound, turn.Quotes, turn.Unresolved }
                 .Where(value => !String.IsNullOrEmpty(value)));
             if (!String.IsNullOrWhiteSpace(turn.Evidence)) item.Evidence = turn.Evidence;
@@ -203,7 +204,7 @@ namespace IMHelper.Decisions
                 session.Invalidate("原来源已撤销，请重新核对", true);
                 session.Turn = null;
                 session.Record.Items.RemoveAll(item => item.SourceId == sourceId);
-                session.Record.ClosedRound = Math.Max(session.Record.ClosedRound, session.Target.Round);
+                session.Record.Close(session.Target, session.Record.SourcePosition);
                 dirty = true;
                 return true;
             });
@@ -223,8 +224,8 @@ namespace IMHelper.Decisions
                 session.Record.Items.Remove(found);
                 if (choice == Choice.AlreadyHandled && session.Record.Unsettled == null)
                 {
-                    session.Record.ClosedRound = Math.Max(session.Record.ClosedRound, item.Target.Round);
-                    if (session.Target.Round == item.Target.Round) session.Record.Status = session.State = Stage.Handled;
+                    session.Record.Close(found.Target, found.SourcePosition);
+                    if (session.Record.Closed) session.Record.Status = session.State = Stage.Handled;
                 }
                 dirty = true;
                 return true;
@@ -241,7 +242,7 @@ namespace IMHelper.Decisions
                 session.Turn = null;
                 if (reason == Intervention.Replied && session.Record.Unsettled == null)
                 {
-                    session.Record.ClosedRound = target.Round;
+                    session.Record.Close(target, session.Record.SourcePosition);
                     session.Record.Items.RemoveAll(item => item.Target.Matches(target));
                     session.Record.Status = session.State = Stage.Handled;
                     dirty = true;
