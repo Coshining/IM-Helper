@@ -77,6 +77,26 @@ namespace IMHelper.Replies
             catch (Exception) { return false; }
         }
 
+        private static async Task<byte[]> WaitForResponse(Task<byte[]> pending, CancellationToken token)
+        {
+            var stopped = new TaskCompletionSource<bool>();
+            using (token.Register(() => stopped.TrySetResult(true)))
+            {
+                if (await Task.WhenAny(pending, stopped.Task).ConfigureAwait(false) != pending)
+                {
+                    ObserveFailure(pending);
+                    throw new OperationCanceledException(token);
+                }
+                return await pending.ConfigureAwait(false);
+            }
+        }
+
+        private static void ObserveFailure(Task pending)
+        {
+            pending.ContinueWith(task => task.Exception.Handle(error => true),
+                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        }
+
         private async Task<ReplyResult> ExecuteAsync(ReplyPreview plan, ReplyData approved,
             Func<bool> isCurrent, CancellationToken cancellation)
         {
@@ -111,7 +131,8 @@ namespace IMHelper.Replies
                     {
                         timer.Token.ThrowIfCancellationRequested();
                         submitted = true;
-                        var response = await post(request, payload, timer.Token).ConfigureAwait(false);
+                        var pending = post(request, payload, timer.Token);
+                        var response = await WaitForResponse(pending, timer.Token).ConfigureAwait(false);
                         result = ReplyParser.Parse(response, plan.Sources, snapshot.Settings, snapshot.Token);
                         result.HttpStatus = 200;
                     }

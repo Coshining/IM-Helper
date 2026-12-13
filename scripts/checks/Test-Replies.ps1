@@ -59,6 +59,9 @@ static class Checks
         var bad = Settings();
         bad.Endpoint = "http://provider.invalid";
         try { store.Configure(bad, Key); Check(false, "insecure"); } catch (ArgumentException) { }
+        string file = Directory.GetFiles(Root, "*.dat").Single();
+        File.WriteAllBytes(file, new byte[8]);
+        Check(new CloudReplyService(store).Preview(Context()).Status == ReplyStatus.StorageError, "corrupt");
     }
 
     static ReplyContext Context()
@@ -186,15 +189,35 @@ static class Checks
             result = await pending;
             Check(result.Status == ReplyStatus.Cancelled && other.Preview(context).Status == ReplyStatus.BudgetExceeded, "pending");
         }
+        store = new ReplyStore(Root, "late-response");
+        store.Configure(timeout, Key);
+        service = new CloudReplyService(store, Mock);
+        var late = new TaskCompletionSource<byte[]>();
+        respond = token => late.Task;
+        var slow = service.GenerateAsync(service.Preview(context), data, current, none);
+        bool onTime = await Task.WhenAny(slow, Task.Delay(1200)) == slow;
+        late.SetResult(Response(Answer));
+        result = await slow;
+        Check(onTime && result.Status == ReplyStatus.Timeout && result.Candidates.Count == 0 && result.ReservedYuan > 0, "deadline");
+        respond = token => Task.FromResult(new byte[65537]);
+        Check((await service.GenerateAsync(service.Preview(context), data, current, none)).Status == ReplyStatus.InvalidResponse, "oversize");
+        string log = File.ReadAllText(Path.Combine("logs", "replies.log"));
+        Check(!log.Contains(Key) && !log.Contains("DemoName") && !log.Contains("open weekends") && !log.Contains("pricing"), "log");
     }
 
-    public static void Main()
+    public static int Main()
     {
-        Storage();
-        Preview();
-        Parsing();
-        Cloud().GetAwaiter().GetResult();
-        Console.WriteLine("checks=" + count);
+        try {
+            Storage();
+            Preview();
+            Parsing();
+            Cloud().GetAwaiter().GetResult();
+            Console.WriteLine("checks=" + count);
+            return 0;
+        } catch (Exception failure) {
+            Console.WriteLine("failed check=" + (count + 1) + " type=" + failure.GetType().Name);
+            return 1;
+        }
     }
 }
 '@
