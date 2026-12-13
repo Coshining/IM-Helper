@@ -675,6 +675,7 @@ static class MemoryChecks
             CheckBridge(Path.Combine(args[0],"flow"));
             Restore(Path.Combine(args[0],"single"),false);
             Restore(Path.Combine(args[0],"dual"),true);
+            BackfillChecks.Run(Path.Combine(args[0],"pages"),Check);
             CheckPositions(Path.Combine(args[0],"anchors"));
             Desktop(Path.Combine(args[0],"desktop"));
             RevokeDuringReply(Path.Combine(args[0],"revoke"));
@@ -710,6 +711,7 @@ try {
     }
     if ($Desktop) {
         $files += '/define:IMHELPER_APP'
+        $files += '/define:MEMORY_CHECKS'
         foreach ($file in 'App/Ports.cs','App/ConsoleWindow.cs','App/DesktopGate.cs','Timeline.cs',
             'App/ReplyPane.cs',
             'Replies/ReplyContext.cs','Replies/ReplyPreview.cs','Replies/ReplyStore.cs','Replies/ReplyResult.cs',
