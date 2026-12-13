@@ -32,6 +32,7 @@ internal static class DesktopCheck
                 try
                 {
                     Require(SetThreadDesktop(isolated), "isolated");
+                    SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
                     CheckGate();
                     CheckSelection();
                     CheckRestricted();

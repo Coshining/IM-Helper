@@ -208,16 +208,20 @@ namespace IMHelper.App
                 Pause();
                 Console.Status.Text = "已暂停，正在核验撤销及各模块进度…";
                 var ticket = await Task.Run(() => privacy.ConfirmCleanup(draft.Id, target, true));
-                if (!quitPending && !locked && !exiting && Console.Visible)
-                {
-                    Console.Status.Text = "已暂停。清理以票据为准，未核验项不代表已完成。";
-                    var report = new TabPage("清理票据") { BackColor = System.Drawing.Color.White };
-                    report.Controls.Add(PrivacyPage.ReportBox(PrivacyPage.Report(ticket)));
-                    Console.Tabs.TabPages.Add(report); Console.Tabs.SelectedTab = report;
-                }
+                if (Console.InvokeRequired) Console.Invoke(new Action<CleanupTicket>(ShowTicket), ticket);
+                else ShowTicket(ticket);
             }
             catch (Exception error) { PrivacyFault(error); }
             finally { FinishPrivacy(); }
+        }
+
+        private void ShowTicket(CleanupTicket ticket)
+        {
+            if (quitPending || locked || exiting || !Console.Visible) return;
+            Console.Status.Text = "已暂停。清理以票据为准，未核验项不代表已完成。";
+            var report = new TabPage("清理票据") { BackColor = System.Drawing.Color.White };
+            report.Controls.Add(PrivacyPage.ReportBox(PrivacyPage.Report(ticket)));
+            Console.Tabs.TabPages.Add(report); Console.Tabs.SelectedTab = report;
         }
     }
 }
