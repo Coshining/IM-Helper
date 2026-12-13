@@ -20,7 +20,7 @@ namespace IMHelper.Replies
         private readonly CancellationToken stop;
         private bool approved;
 
-        internal ReplyConsent(ReplyPreview plan, CancellationToken stop)
+        internal ReplyConsent(ReplyPreview plan, CancellationToken stop, string managedScope = null)
         {
             this.stop = stop;
             Text = "出机预览  ·  仅限本次云端建议";
@@ -41,6 +41,20 @@ namespace IMHelper.Replies
             header.Resize += delegate { summary.MaximumSize = new Size(Math.Max(320, header.ClientSize.Width - 32), 0); };
             Request.Text = plan.Payload;
             var cancel = Ui.Button("取消");
+            FlowLayoutPanel panel = null;
+            if (managedScope != null)
+            {
+                Text = "托管专用联网授权  ·  仅此私聊";
+                ClientSize = new Size(740, 690);
+                Allow.Text = "我已核对范围、接收方和费用，单独授权托管联网生成。接管或暂停可撤销。";
+                Submit.Text = "授权托管生成 30 分钟";
+                var scope = Ui.Label(managedScope, 650);
+                scope.ForeColor = Ui.Green;
+                panel = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true,
+                    MaximumSize = new Size(0, 160), AutoScroll = true };
+                panel.Controls.Add(scope);
+                panel.Resize += delegate { scope.MaximumSize = new Size(Math.Max(300, panel.Width - 36), 0); };
+            }
             CancelButton = cancel;
             cancel.Click += delegate { Close(); };
             Submit.Enabled = false;
@@ -51,6 +65,7 @@ namespace IMHelper.Replies
             footer.Controls.AddRange(new Control[] { Allow, Ui.Row(cancel, Submit) });
             footer.Resize += delegate { Allow.MaximumSize = new Size(Math.Max(300, footer.Width - 12), 0); };
             Controls.Add(Request); Controls.Add(header); Controls.Add(footer);
+            if (panel != null) Controls.Add(panel);
         }
 
         private static string Categories(ReplyData data)
@@ -77,8 +92,13 @@ namespace IMHelper.Replies
 
         internal static async Task<bool> AskAsync(IWin32Window owner, ReplyPreview plan, CancellationToken stop)
         {
+            return await AskAsync(owner, plan, stop, null);
+        }
+
+        internal static async Task<bool> AskAsync(IWin32Window owner, ReplyPreview plan, CancellationToken stop, string managedScope)
+        {
             if (stop.IsCancellationRequested || plan.Status != ReplyStatus.Ready || owner == null) return false;
-            using (var dialog = new ReplyConsent(plan, stop))
+            using (var dialog = new ReplyConsent(plan, stop, managedScope))
             {
                 dialog.Show(owner);
                 using (stop.Register(dialog.CancelPreview))

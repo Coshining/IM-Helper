@@ -23,7 +23,7 @@ namespace IMHelper.App
         }
     }
 
-    internal sealed class DesktopReplies : IDesktopReplies
+    internal sealed partial class DesktopReplies : IDesktopReplies
     {
         private readonly Action<DesktopTurn, ReplyContext> enrich;
         private readonly Func<string, CloudReplyService> create;
