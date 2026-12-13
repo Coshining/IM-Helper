@@ -16,7 +16,7 @@ namespace IMHelper.Replies
     {
         internal readonly DesktopScope Scope;
         internal readonly ReplyOwner Owner;
-        private readonly string plugin, speaker;
+        private readonly string plugin;
         private readonly IntPtr window;
         private readonly long binding;
         private readonly Stopwatch age = Stopwatch.StartNew();
@@ -29,6 +29,7 @@ namespace IMHelper.Replies
         internal readonly string Evidence;
         internal readonly CloudReplyService Service;
         internal bool Busy { get; set; }
+        internal string Receipt { get; set; }
 
         internal ManagedGrant(DesktopTurn turn, Guid configuration, string evidence, CloudReplyService service,
             TimeSpan duration)
@@ -37,22 +38,24 @@ namespace IMHelper.Replies
             Owner = new ReplyOwner(turn.Identity);
             window = turn.Window;
             plugin = turn.Identity.Plugin;
-            speaker = turn.Identity.Speaker;
             binding = turn.Identity.Binding;
             round = turn.Identity.Round;
             revision = turn.Identity.Revision;
             Configuration = configuration;
             Evidence = evidence;
             Service = service;
-            lifetime = CancellationTokenSource.CreateLinkedTokenSource(Scope.Stop);
+            lifetime = CancellationTokenSource.CreateLinkedTokenSource(Scope.Stop, Scope.PrivacyToken(plugin));
             lifetime.CancelAfter(duration);
             Stop = lifetime.Token;
         }
 
         internal static bool Verified(DesktopTurn turn)
         {
-            return turn != null && turn.Scope != null && !turn.Scope.Group && !turn.Scope.Synthetic &&
+            return turn != null && turn.Scope != null && !turn.Scope.Synthetic &&
                 turn.Stop.CanBeCanceled && turn.Scope.Stop.CanBeCanceled && turn.Verified &&
+                (!turn.Scope.Group || (turn.Scope.VerifiedPlugin == turn.Identity.Plugin &&
+                    !string.IsNullOrWhiteSpace(turn.Identity.Speaker) && turn.Identity.Speaker.Length <= 128 &&
+                    !Regex.IsMatch(turn.Identity.Speaker, @"[\p{C}\p{Zl}\p{Zp}]"))) &&
                 new[] { turn.Identity.Plugin, turn.Scope.Account, turn.Scope.Contact }.All(value =>
                     !string.IsNullOrWhiteSpace(value) && value.Length <= 128 && !Regex.IsMatch(value, @"[\p{C}\p{Zl}\p{Zp}]")) &&
                 turn.View != null && turn.View.Rows != null && turn.View.Rows.Length != 0;
@@ -62,7 +65,7 @@ namespace IMHelper.Replies
         {
             return !Stop.IsCancellationRequested && age.Elapsed < TimeSpan.FromMinutes(30) && turn != null &&
                 turn.Scope == Scope && turn.Window == window && Verified(turn) && turn.Identity.Plugin == plugin &&
-                turn.Identity.Binding == binding && turn.Identity.Speaker == speaker;
+                turn.Identity.Binding == binding;
         }
 
         internal bool Start(DesktopTurn turn)
@@ -75,6 +78,7 @@ namespace IMHelper.Replies
             attempts++;
             round = turn.Identity.Round;
             revision = turn.Identity.Revision;
+            Receipt = null;
             Busy = true;
             return true;
         }

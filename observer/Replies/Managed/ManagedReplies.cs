@@ -11,9 +11,6 @@ namespace IMHelper.App
 {
     internal sealed partial class DesktopReplies : IManagedReplies, IManagedReplyConsent
     {
-        private ManagedGrant grant;
-        private CancellationTokenSource authorizing;
-        private DesktopScope authorizingScope;
         private readonly Func<IWin32Window, ReplyPreview, CancellationToken, string, Task<bool>> askManaged = ReplyConsent.AskAsync;
         private readonly TimeSpan duration = TimeSpan.FromMinutes(30);
 
@@ -26,23 +23,6 @@ namespace IMHelper.App
             askManaged = ask;
         }
 
-        public void RevokeManaged()
-        {
-            var previous = grant;
-            grant = null;
-            if (previous != null) previous.Dispose();
-            var pending = authorizing;
-            authorizing = null;
-            authorizingScope = null;
-            if (pending != null) pending.Cancel();
-        }
-
-        internal void InvalidateManaged(DesktopScope changed)
-        {
-            var scope = grant == null ? authorizingScope : grant.Scope;
-            if (scope != null && changed.Account == scope.Account) RevokeManaged();
-        }
-
         private static ReplyContext Minimal(string message)
         {
             return new ReplyContext { Messages = new[] { new ReplyMessage(true, message) } };
@@ -50,12 +30,12 @@ namespace IMHelper.App
 
         private string Evidence(DesktopTurn turn)
         {
-            return ManagedGrant.Fingerprint(Context(turn, null));
+            return turn.Scope.Group ? null : ManagedGrant.Fingerprint(Context(turn, null));
         }
 
         public async Task<bool> AuthorizeManagedAsync(DesktopTurn turn, IWin32Window owner)
         {
-            if (owner == null || authorizing != null) return false;
+            if (owner == null) return false;
             try
             {
                 if (!ManagedGrant.Verified(turn)) return false;
@@ -64,9 +44,7 @@ namespace IMHelper.App
                 using (var pending = CancellationTokenSource.CreateLinkedTokenSource(activity.Stop))
                 {
                     pending.Token.ThrowIfCancellationRequested();
-                    RevokeManaged();
-                    authorizing = pending;
-                    authorizingScope = turn.Scope;
+                    if (!BeginConsent(activity)) return false;
                     try
                     {
                         var service = create(identity.Account);
@@ -82,12 +60,23 @@ namespace IMHelper.App
                         if (pending.IsCancellationRequested || turn.Identity != identity || !ManagedGrant.Verified(turn) ||
                             !service.ConfigurationCurrent(plan.Revision) || Evidence(turn) != evidence || pending.IsCancellationRequested)
                             return false;
-                        grant = new ManagedGrant(turn, plan.Revision, evidence, service, duration);
-                        return true;
+                        lock (activities)
+                        {
+                            ReplyActivity current;
+                            if (!authorizing.TryGetValue(activity.Owner.Key, out current) || current != activity ||
+                                pending.IsCancellationRequested || Access(activity.Owner).IsCancellationRequested) return false;
+                            grants.Add(activity.Owner.Key, new ManagedGrant(turn, plan.Revision, evidence, service, duration));
+                            return true;
+                        }
                     }
                     finally
                     {
-                        if (authorizing == pending) { authorizing = null; authorizingScope = null; }
+                        lock (activities)
+                        {
+                            ReplyActivity current;
+                            if (authorizing.TryGetValue(activity.Owner.Key, out current) && current == activity)
+                                authorizing.Remove(activity.Owner.Key);
+                        }
                     }
                 }
             }
@@ -96,15 +85,15 @@ namespace IMHelper.App
 
         public bool IsManagedCurrent(DesktopTurn turn)
         {
-            var active = grant;
+            var active = FindGrant(turn);
             if (active == null || turn == null || turn.Scope != active.Scope) return false;
             try
             {
                 if (active.Matches(turn) && !Access(active.Owner).IsCancellationRequested && active.Service.ConfigurationCurrent(active.Configuration) &&
-                    Evidence(turn) == active.Evidence && active == grant && !active.Stop.IsCancellationRequested) return true;
+                    Evidence(turn) == active.Evidence && active == FindGrant(turn) && !active.Stop.IsCancellationRequested) return true;
             }
             catch (Exception) { }
-            if (active == grant) RevokeManaged();
+            Drop(active);
             return false;
         }
 
@@ -119,7 +108,7 @@ namespace IMHelper.App
             if (turn.Scope.Synthetic) return DemoConversation.Suggest(turn, null);
             if (!ManagedGrant.Allowed(rows.Last().Text) || (rows.Length > 1 && (rows[rows.Length - 2] == null || !rows[rows.Length - 2].Own)))
                 return ReplyDisplay.Empty("仅支持单条新问候或致谢；连续来信及其他事项需本人处理。");
-            var active = grant;
+            var active = FindGrant(turn);
             if (active == null || !IsManagedCurrent(turn)) return ReplyDisplay.Empty("托管联网授权缺失、失效或依据已变化。");
             if (!active.Start(turn)) return ReplyDisplay.Empty("重复、旧轮次、并发或已达到托管额度。");
             try
@@ -137,7 +126,7 @@ namespace IMHelper.App
                         return ReplyDisplay.Empty("托管授权或配置已失效。");
                     var result = await active.Service.GenerateAsync(plan, ReplyData.Messages,
                         () => !stop.IsCancellationRequested && elapsed.ElapsedMilliseconds < 15000, stop);
-                    if (stop.IsCancellationRequested || active != grant || !active.SameRound(turn) || !IsManagedCurrent(turn) ||
+                    if (stop.IsCancellationRequested || active != FindGrant(turn) || !active.SameRound(turn) || !IsManagedCurrent(turn) ||
                         elapsed.ElapsedMilliseconds >= 15000) return ReplyDisplay.Empty("托管超时、撤销或依据已变化。");
                     if (result.Status != ReplyStatus.Success) return ReplyDisplay.Show(result);
                     if (result.Decision != ReplyDecision.Review || result.Risk != "无" || !result.ChargeYuan.HasValue)

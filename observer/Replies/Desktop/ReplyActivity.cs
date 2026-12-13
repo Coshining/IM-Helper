@@ -10,6 +10,7 @@ namespace IMHelper.App
     {
         internal readonly string Plugin, Account, Contact;
         internal readonly bool Group;
+        internal readonly Tuple<string, string, string, bool> Key;
 
         internal ReplyOwner(VerifiedIdentity identity)
         {
@@ -17,6 +18,7 @@ namespace IMHelper.App
             Account = identity.Account;
             Contact = identity.Contact;
             Group = identity.Group;
+            Key = Tuple.Create(Plugin, Account, Contact, Group);
             if (new[] { Plugin, Account, Contact }.Any(value => string.IsNullOrWhiteSpace(value) ||
                 value.Length > 256 || value.Trim() != value || value.Any(char.IsControl))) throw new ArgumentException();
         }
@@ -80,11 +82,11 @@ namespace IMHelper.App
             lock (activities) matching = activities.Where(activity => matches(activity.Owner)).ToArray();
             if (cancel)
             {
-                if (grant != null && matches(grant.Owner)) RevokeManaged();
+                RevokeMatching(matches);
                 foreach (var activity in matching) activity.Cancel();
             }
             lock (activities) return !activities.Any(activity => matches(activity.Owner)) &&
-                (grant == null || !matches(grant.Owner));
+                !grants.Values.Any(item => matches(item.Owner));
         }
     }
 }
