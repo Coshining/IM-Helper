@@ -1,7 +1,8 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param([Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{7,40}$')][string]$Revision,
-    [switch]$BuildOnly)
+    [switch]$BuildOnly,
+    [ValidatePattern('^[a-fA-F0-9]{7,40}$')][string]$SuiteRevision)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -58,7 +59,18 @@ try {
     if ($BuildOnly) { Report 'mode=build-only'; exit 0 }
     $probe = Join-Path (Split-Path -Parent $app) 'Acceptance.exe'
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    $files = @(Get-ChildItem -LiteralPath (Join-Path $tree 'scripts/acceptance') -File -Filter '*.cs' | Sort-Object Name | ForEach-Object FullName)
+    $suiteRoot = $tree
+    if ($SuiteRevision) {
+        $suite = & git -C $root rev-parse --verify "$SuiteRevision^{commit}"
+        if ($LASTEXITCODE -or $suite -notmatch '^[0-9a-f]{40}$') { throw 'Invalid suite commit' }
+        Report "suite_revision=$suite"
+        $suiteRoot = Join-Path $tree '.codex/suite'
+        $zip = Join-Path $tree '.codex/suite.zip'
+        & git -C $root archive --format=zip "--output=$zip" $suite -- scripts/acceptance
+        if ($LASTEXITCODE) { throw 'Cannot export suite' }
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $suiteRoot)
+    }
+    $files = @(Get-ChildItem -LiteralPath (Join-Path $suiteRoot 'scripts/acceptance') -File -Filter '*.cs' | Sort-Object Name | ForEach-Object FullName)
     foreach ($file in $files) { Report "suite=$([IO.Path]::GetFileName($file)) sha256=$((Get-FileHash -LiteralPath $file).Hash)" }
     & $compiler /nologo /langversion:5 /codepage:65001 /target:exe /platform:x64 /warnaserror "/reference:$app" "/out:$probe" @files |
         ForEach-Object { if ($_ -match '([\w]+\.cs\(\d+,\d+\)).*(CS\d{4})') { Report "probe=$($Matches[1]) code=$($Matches[2])" } }

@@ -82,6 +82,26 @@ internal static partial class Probe
             Console.WriteLine("INFO context=" + source.Method.DeclaringType.Name.Trim('<', '>').Replace('<', '_').Replace('>', '_'));
     }
 
+    private static void Calibration()
+    {
+        var driver = Get(modules, "WriteDriver");
+        if (driver == null) { Check("T15.driverAvailable", false); return; }
+        var connection = (Delegate)Get(driver, "connect");
+        var profile = Get(connection.Target, "profile");
+        foreach (string name in new[] { "Account", "Contact", "Round", "Direction", "Delivery", "NoIntervention" })
+            Check("T15.calibration." + name, Get(profile, name) is Delegate);
+    }
+
+    private static void Privacy()
+    {
+        var logs = Directory.GetFiles(Path.Combine(Environment.CurrentDirectory, "logs"), "*.log*");
+        string[] markers = { "QA-fixture", "qa-local", "qa-only-secret", "虚构预算样本", "营业时间", "小林", "小周", "订金" };
+        Check("T18.runLogs", logs.Length > 0 && logs.All(path => {
+            string text = File.ReadAllText(path);
+            return !markers.Any(text.Contains);
+        }));
+    }
+
     private static void ConsoleChecks()
     {
         using (var console = (Form)New("ConsoleWindow", modules))
@@ -138,12 +158,15 @@ internal static partial class Probe
         Run("create", delegate { modules = New("DesktopModules"); });
         if (modules == null) return 1;
         Run("registration", Registration);
+        Run("calibration", Calibration);
         Run("controls", ConsoleChecks);
         Run("replies", Replies);
         Run("decisions", Decisions);
         Run("pane", Pane);
         Run("host", Host);
+        Run("focus", Focus);
         Run("costs", Costs);
+        Run("privacy", Privacy);
         Lifetime.Cancel();
         Lifetime.Dispose();
         Console.WriteLine("INFO completed");
