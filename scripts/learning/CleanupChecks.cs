@@ -52,6 +52,9 @@ namespace IMHelper.Learning
             Check(flow.State.Cleanup.Items.Single().Step == CleanupStep.TrainingFile && flow.State.Archives.Count == 0,
                 "T18 legacy revoked record migration retains uncertain upload");
             RemoteCleanup(open);
+            using (var page = new TrainingPage("demo", "stop-revoked", false, CancellationToken.None,
+                () => new Journal(root, logs, "demo", "stop-revoked"), delegate { }))
+                Check(page.CheckCleanup(), "T18 offline page shows stop and outstanding deletion separately; archive locked");
         }
 
         static void RemoteCleanup(Func<string, Workflow> open)
@@ -106,6 +109,19 @@ namespace IMHelper.Learning
                         !flow.State.Ready, "T18 stop readback distinct from deployment deletion");
                 }
             }
+        }
+    }
+
+    internal sealed partial class TrainingPage
+    {
+        internal bool CheckCleanup()
+        {
+            LoadStore(); Display();
+            bool shown = steps.Items.Count == 7 && !archive.Enabled && SelectedItem().Step == CleanupStep.Deployment &&
+                steps.Items.Cast<string>().Any(text => text.Contains("停止 MU · 云端已确认")) &&
+                detail.Text.Contains("删除部署") && !refreshRemote.Enabled && !verifyManual.Enabled && submitManual.Enabled;
+            Display();
+            return shown && SelectedItem().Resource == "mu-demo";
         }
     }
 }

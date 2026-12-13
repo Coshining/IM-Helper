@@ -54,7 +54,7 @@ namespace IMHelper.Learning
             if (!demo)
             {
                 Commands(review, ButtonFor("批准并加密保存到本机", Accept), ButtonFor("仅此私聊启用风格卡", () => Bind(Workflow.Style)));
-                CloudPage(); EvaluationPage();
+                CloudPage(); EvaluationPage(); CleanupPage();
             }
             status.Text = demo ? "演练模式不读取文件、不联网、不保存。" : "未联网。重启后在任务页读取本机记录，再查询原任务。";
         }

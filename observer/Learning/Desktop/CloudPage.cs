@@ -22,7 +22,7 @@ namespace IMHelper.Learning
             var area = Page("3  百炼任务");
             Note(area, Receiver + " · 全参 SFT 一轮，批次 32，需独立验证集及 50 条留出；建议上千条训练数据。文件无默认过期时间。");
             Commands(area, ButtonFor("读取本机记录", () => { LoadStore(); Display(); }), ButtonFor("撤销并清理本地", Revoke),
-                ButtonFor("归档已核实清单", ClearCloud));
+                ButtonFor("查看清理进度", () => { LoadStore(); Display(); tabs.SelectedIndex = tabs.TabCount - 1; }));
             area.Controls.Add(resources);
             key.UseSystemPasswordChar = true;
             Field(area, "北京 API Key（仅本页）", key);
@@ -98,6 +98,7 @@ namespace IMHelper.Learning
             Current();
             if (!Ask("立即停用并清除本地样本、评测与卡片？云端仍需查询、取消、停止并手工删除；已训练权重无法保证单条遗忘。")) return;
             flow.Revoke(); invalidate(); Discard(); prompt.Clear(); prompt.ClearUndo(); Display();
+            tabs.SelectedIndex = tabs.TabCount - 1;
         }
 
         void ClearCloud()
@@ -125,7 +126,7 @@ namespace IMHelper.Learning
                 "风格卡：" + state.Card }.Concat(state.Events.AsEnumerable().Reverse().Take(5)).ToArray();
             if (budget.Value == 0) budget.Value = state.MonthLimit;
             status.Text = state.Revoked ? "已撤销，本机已清理。请核实云端。" : state.Stage + " · 现用 " + state.Active + " · " + (passed ? "盲评达标，待本人确认" : result);
-            ShowTrial();
+            ShowTrial(); ShowCleanup();
         }
     }
 }
