@@ -165,6 +165,8 @@ internal static partial class Probe
         Run("pane", Pane);
         Run("host", Host);
         Run("focus", Focus);
+        Run("windowGate", WindowGate);
+        Run("trusted", Trusted);
         Run("costs", Costs);
         Run("privacy", Privacy);
         Lifetime.Cancel();

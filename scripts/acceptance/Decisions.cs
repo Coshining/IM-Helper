@@ -19,14 +19,15 @@ internal static partial class Probe
         private int generation;
         public DateTime UtcNow { get; private set; }
 
-        internal Scenario(string name)
+        internal Scenario(string name, object desktop = null)
         {
             Root = Path.Combine(Environment.CurrentDirectory, ".codex", name);
             UtcNow = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
-            var registered = Get(modules, "Actions");
+            desktop = desktop ?? modules;
+            var registered = Get(desktop, "Actions");
             bool guarded = registered.GetType().Name == "ReferenceGuard";
             var inner = guarded ? Get(registered, "actions") : registered;
-            router = New(inner.GetType().Name, modules, Root, this);
+            router = New(inner.GetType().Name, desktop, Root, this);
             Actions = guarded ? New("ReferenceGuard", router, Get(registered, "current")) : router;
             if ((string)Get(router, "root") != Root) throw new InvalidOperationException();
             if ((string)Get(Adapter, "root") != Root) throw new InvalidOperationException();
