@@ -56,6 +56,9 @@ public static partial class Replay
         Scenario("T17.suggestion", Suggestion);
         Scenario("T24.intent", IntentCases);
         Scenario("T24.copy", Copy);
+        Scenario("T25.offline", Offline);
+        Scenario("T25.coverage", Coverage);
+        Scenario("T25.accounts", Accounts);
         return Results.ToArray();
     }
 
