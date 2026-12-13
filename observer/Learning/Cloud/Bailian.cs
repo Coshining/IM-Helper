@@ -41,15 +41,16 @@ namespace IMHelper.Learning
 
     public sealed class Tune
     {
+        public string training_type { get; set; }
         public string model { get; set; }
         public Dataset[] training_datasets { get; set; }
         public Dataset[] validation_datasets { get; set; }
         public Parameters hyper_parameters { get; set; }
-        public string training_type { get; set; }
     }
 
     public sealed class Deployment
     {
+        public string charge_type { get; set; }
         public string model_name { get; set; }
         public string plan { get; set; }
         public string name { get; set; }
@@ -185,7 +186,7 @@ namespace IMHelper.Learning
 
         internal Output Deploy(string model, string template, int capacity)
         {
-            return Post("deployments", new Deployment { model_name = Id(model), plan = "mu", template_id = Id(template),
+            return Post("deployments", new Deployment { model_name = Id(model), plan = "mu", charge_type = "post_paid", template_id = Id(template),
                 capacity = capacity, name = "im" + Guid.NewGuid().ToString("N").Substring(0,12) }).output;
         }
 

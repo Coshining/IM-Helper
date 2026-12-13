@@ -97,7 +97,8 @@ namespace IMHelper.Learning
                 case "CANCELED": case "CANCELLED": Complete("已取消"); break;
                 case "FAILED": Complete("训练失败，请核对控制台原因"); break;
                 case "RUNNING": Complete(State.CancelRequested ? "取消待确认" : "训练中"); break;
-                case "PENDING": Complete(State.CancelRequested ? "取消待确认" : "云端排队"); break;
+                case "CANCELING": Complete("取消待确认"); break;
+                case "QUEUING": case "PENDING": Complete(State.CancelRequested ? "取消待确认" : "云端排队"); break;
                 default: Complete("状态未知，请核实"); break;
             }
         }

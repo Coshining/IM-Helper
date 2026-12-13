@@ -4,6 +4,9 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Linq;
+using System.Xml.Linq;
+using System.Xml;
+using System.Runtime.Serialization.Json;
 
 namespace IMHelper.Learning
 {
@@ -25,7 +28,12 @@ namespace IMHelper.Learning
                     if (!body.Contains("fine-tune") || !body.Contains(".jsonl") || !body.Contains("\"role\":\"assistant\"") || body.Contains("Origin")) throw new Exception();
                     result = "{\"data\":{\"uploaded_files\":[{\"file_id\":\"file" + ++Uploaded + "\"}]}}"; break;
                 case "POST /api/v1/fine-tunes":
-                    if (!body.Contains("training_datasets") || !body.Contains("validation_datasets") || !body.Contains("\"training_type\":\"sft\"")) throw new Exception();
+                    using (var reader = JsonReaderWriterFactory.CreateJsonReader(System.Text.Encoding.UTF8.GetBytes(body), new XmlDictionaryReaderQuotas()))
+                    {
+                        var root = XElement.Load(reader);
+                        if (root.Element("training_datasets") == null || root.Element("validation_datasets") == null ||
+                            (string)root.Element("training_type") != "sft" || (int)root.Element("hyper_parameters").Element("batch_size") != 32) throw new Exception();
+                    }
                     Created++;
                     if (Disconnect) throw new HttpRequestException();
                     result = "{\"output\":{\"job_id\":\"ft-1\",\"status\":\"PENDING\"}}"; break;

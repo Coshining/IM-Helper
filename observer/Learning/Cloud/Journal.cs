@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization.Json;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -88,7 +89,7 @@ namespace IMHelper.Learning
                 byte[] data = ProtectedData.Protect(Bailian.Json(State), entropy, DataProtectionScope.CurrentUser);
                 var tmp = path + ".tmp";
                 using (var output = File.Create(tmp)) { output.Write(data, 0, data.Length); output.Flush(true); }
-                if (File.Exists(path)) Replace(tmp); else File.Move(tmp, path);
+                Replace(tmp);
                 var file = Path.Combine(audit, "learning-" + DateTime.Now.ToString("yyyyMMdd") + ".log");
                 File.AppendAllText(file, DateTimeOffset.Now.ToString("o") + " " + correlation + " v1 " + action + Environment.NewLine);
                 foreach (var old in Directory.EnumerateFiles(audit, "learning-????????.log"))
@@ -96,16 +97,18 @@ namespace IMHelper.Learning
             }
         }
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool MoveFileEx(string source, string destination, int flags);
+
         void Replace(string tmp)
         {
+            const int replaceExisting = 1, writeThrough = 8;
             for (int attempt = 0; ; attempt++)
             {
-                try { File.Replace(tmp, path, null); return; }
-                catch (IOException error)
-                {
-                    if ((error.HResult & 65535) != 32 || attempt == 4) throw;
-                    System.Threading.Thread.Sleep(25 << attempt);
-                }
+                if (MoveFileEx(tmp, path, replaceExisting | writeThrough)) return;
+                int code = Marshal.GetLastWin32Error();
+                if ((code != 32 && code != 5) || attempt == 4) throw new System.ComponentModel.Win32Exception(code);
+                System.Threading.Thread.Sleep(25 << attempt);
             }
         }
     }
