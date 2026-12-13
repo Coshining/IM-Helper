@@ -1,8 +1,9 @@
 using System;
 using System.Drawing;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Forms;
+using Microsoft.Win32;
 
 internal sealed class Watch : IDisposable
 {
@@ -16,8 +17,16 @@ internal sealed class Watch : IDisposable
     private int generation;
     private DateTime next;
     private bool visibleFrame;
-    internal Snapshot Preview { get { return visibleFrame ? timeline.Current : null; } }
-    internal int Added { get { return timeline.Added; } }
+    private Rectangle sampledArea;
+    private int sampledDpi;
+    private bool hadSlot;
+    private bool disposed;
+    private int sessionEpoch;
+    private int acceptedEpoch;
+    private volatile bool locked;
+    private bool ValidSession { get { return !disposed && !locked && Volatile.Read(ref sessionEpoch) == acceptedEpoch; } }
+    internal Snapshot Preview { get { return visibleFrame && ValidSession ? timeline.Current : null; } }
+    internal int Added { get { return Preview == null ? 0 : timeline.Added; } }
     internal Rectangle PanelArea { get { return panel.Visible ? Desktop.Bounds(panel.Handle) : Rectangle.Empty; } }
     internal int Scans { get; private set; }
     internal int Generation { get { return timeline.Generation; } }
@@ -29,6 +38,14 @@ internal sealed class Watch : IDisposable
         Target = target;
         this.demo = demo;
         panel = new Sidebar(timeline, demo ? "模拟数据" : "本机 OCR");
+        SystemEvents.SessionSwitch += SessionChanged;
+    }
+
+    private void SessionChanged(object sender, SessionSwitchEventArgs change)
+    {
+        locked = change.Reason != SessionSwitchReason.SessionUnlock &&
+            change.Reason != SessionSwitchReason.ConsoleConnect;
+        Interlocked.Increment(ref sessionEpoch);
     }
 
     internal void Interrupt()
@@ -37,6 +54,26 @@ internal sealed class Watch : IDisposable
         if (last != null || visibleFrame) timeline.Reset();
         visibleFrame = false;
         last = null;
+        TestStatus = null;
+        next = DateTime.MinValue;
+    }
+
+    internal bool Revalidate(int expectedGeneration, Snapshot expected)
+    {
+        if (expected == null || !ReferenceEquals(expected, Preview) || expectedGeneration != Generation ||
+            demo || !panel.Visible || pending != null) return false;
+        if (Desktop.GetForegroundWindow() == Target.Handle && Desktop.GetDpiForWindow(Target.Handle) == sampledDpi)
+        {
+            using (var fresh = Desktop.Capture(Target, sampledArea))
+            {
+                if (fresh != null && last != null && Recognizer.Encode(fresh).SequenceEqual(last) &&
+                    Desktop.GetForegroundWindow() == Target.Handle && Desktop.GetDpiForWindow(Target.Handle) == sampledDpi &&
+                    Desktop.Clear(Target, sampledArea) && ReferenceEquals(Preview, expected) &&
+                    Generation == expectedGeneration) return true;
+            }
+        }
+        Interrupt();
+        return false;
     }
 
     private Snapshot Analyze(int dpi, byte[] bytes)
@@ -51,19 +88,23 @@ internal sealed class Watch : IDisposable
         if (!unchanged) { visibleFrame = false; panel.Hide(); }
         if (pending != null)
         {
-            if (!pending.IsCompleted) return;
+            if (!pending.IsCompleted)
+            {
+                if (!unchanged) last = null;
+                return;
+            }
             var completed = pending;
             pending = null;
-            if (completed.IsFaulted)
+            if (completed.IsFaulted || completed.IsCanceled)
             {
-                Audit.Write("recognition_failed type=" + completed.Exception.GetBaseException().GetType().Name);
+                Audit.Write("recognition_failed type=" + (completed.IsCanceled ? "Canceled" : completed.Exception.GetBaseException().GetType().Name));
                 if (reader != null) reader.Dispose();
                 reader = null;
                 Interrupt();
                 next = DateTime.UtcNow.AddSeconds(4);
                 return;
             }
-            if (unchanged && generation == timeline.Generation)
+            if (unchanged && generation == timeline.Generation && ValidSession)
             {
                 var view = completed.Result;
                 bool matches = Target.Kind == Kind.Main || view.Title == Target.Caption;
@@ -86,8 +127,18 @@ internal sealed class Watch : IDisposable
 
     internal void Tick(Rectangle area, Rectangle slot, Bitmap simulation)
     {
+        if (disposed) return;
         int dpi = Desktop.GetDpiForWindow(Target.Handle);
-        if (area.IsEmpty || dpi <= 0 || (!demo && !Desktop.Clear(Target, area)))
+        int epoch = Volatile.Read(ref sessionEpoch);
+        if (epoch != acceptedEpoch || hadSlot != !slot.IsEmpty || area != sampledArea || dpi != sampledDpi)
+        {
+            Interrupt();
+            acceptedEpoch = epoch;
+            sampledArea = area;
+            sampledDpi = dpi;
+            hadSlot = !slot.IsEmpty;
+        }
+        if (!ValidSession || area.IsEmpty || dpi <= 0 || Target.Kind == Kind.Unknown || (!demo && !Desktop.Clear(Target, area)))
         {
             Interrupt();
             return;
@@ -97,18 +148,21 @@ internal sealed class Watch : IDisposable
             next = DateTime.UtcNow.AddMilliseconds(380);
             using (var image = demo ? null : Desktop.Capture(Target, area))
             {
-                var frame = simulation ?? image;
-                if (frame == null) { Interrupt(); return; }
+                var frame = demo ? simulation : image;
+                if (frame == null || !ValidSession) { Interrupt(); return; }
                 Observe(Recognizer.Encode(frame), demo ? 96 : dpi);
                 Scans++;
             }
         }
-        if (visibleFrame) panel.Display(slot, dpi, TestStatus ?? status);
+        if (Preview != null) panel.Display(slot, dpi, TestStatus ?? status);
         else panel.Hide();
     }
 
     public void Dispose()
     {
+        if (disposed) return;
+        disposed = true;
+        SystemEvents.SessionSwitch -= SessionChanged;
         Interrupt();
         panel.Dispose();
         if (pending != null && !pending.IsCompleted)
