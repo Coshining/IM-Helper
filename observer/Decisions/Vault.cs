@@ -98,10 +98,24 @@ namespace IMHelper.Decisions
                     stream.Write(encrypted, 0, encrypted.Length);
                     stream.Flush(true);
                 }
-                if (File.Exists(path)) File.Replace(next, path, null);
+                if (File.Exists(path)) Replace(next);
                 else File.Move(next, path);
             }
             catch { Dispose(); throw; }
+        }
+
+        private void Replace(string next)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try { File.Replace(next, path, null); return; }
+                catch (IOException error)
+                {
+                    int code = System.Runtime.InteropServices.Marshal.GetHRForException(error) & 65535;
+                    if ((code != 1175 && code != 32) || attempt >= 5 || !File.Exists(path) || !File.Exists(next)) throw;
+                    System.Threading.Thread.Sleep(5 << attempt);
+                }
+            }
         }
 
         public void Dispose() { Closed = true; lease.Dispose(); }
