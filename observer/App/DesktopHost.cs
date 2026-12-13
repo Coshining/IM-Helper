@@ -67,7 +67,7 @@ namespace IMHelper.App
             }
             else { Console.Opacity = 0; Console.ShowInTaskbar = false; }
             Console.Show();
-            picker = test ? new WindowPicker(() => false, delegate { }, () => IntPtr.Zero, () => 0) : new WindowPicker(Console.Handle);
+            picker = test ? new WindowPicker((number, key) => false, delegate { }, () => IntPtr.Zero, () => 0) : new WindowPicker(Console.Handle);
             modules.ContextInvalidated += InvalidateContext;
         }
 
@@ -145,6 +145,17 @@ namespace IMHelper.App
             {
                 Pause(); Console.Status.Text = "选取超时或无法核验指定窗口，请重新授权。"; return;
             }
+            if (!picker.Arm(confirmed => Guard(() => ConfirmSelection(confirmed)), window))
+            { Pause(); Console.Status.Text = "无法注册确认键，请重新选窗。"; return; }
+            Console.Status.Text = "候选已冻结。请保持同窗前台，15 秒内按 Ctrl + Alt + F9 确认。";
+        }
+
+        private void ConfirmSelection(IntPtr window)
+        {
+            Desktop.PollWindowEvents();
+            if (locked || exiting || stop.WaitOne(0) || selection == null || !Console.AssistantOnly ||
+                !Console.Consent.Checked || !selection.Confirm(window))
+            { Pause(); Console.Status.Text = "确认过期或目标已变化，未开始核验。"; return; }
             ActivateScope(window);
         }
 

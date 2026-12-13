@@ -97,7 +97,7 @@ namespace IMHelper.App
             if (AssistantOnly)
             {
                 Consent.Text = "仅允许核对已打开的前台文件传输助手独立窗，不授权发送";
-                Hint.Text = "填写本机账号档案和“文件传输助手”，点击开始选窗。请本人在已经打开的助手独立窗按 Ctrl + Alt + F8。\n不扫描、不切窗，失焦即作废。缺少账号、对象或末尾方向证据时不读消息、不提交。";
+                Hint.Text = "请在已打开的文件传输助手独立窗按 Ctrl + Alt + F8 冻结候选，再保持前台按 Ctrl + Alt + F9 独立确认。\n每步限 15 秒，不扫描、不切窗；失焦即作废。仅核验身份，不读消息、不提交。";
                 return;
             }
             Consent.Text = "已核对平台许可，允许本次本机识别";

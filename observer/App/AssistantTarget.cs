@@ -26,28 +26,36 @@ namespace IMHelper.App
     {
         [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr owner, int id, uint modifiers, uint key);
         [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr owner, int id);
-        private readonly Func<bool> register;
-        private readonly Action unregister;
+        [DllImport("user32.dll")] private static extern int GetMessageTime();
+        private readonly Func<int, Keys, bool> register;
+        private readonly Action<int> unregister;
         private readonly Func<IntPtr> foreground;
-        private readonly Func<long> milliseconds;
+        private readonly Func<int> milliseconds;
+        private readonly IntPtr owner;
         private Action<IntPtr> receive;
-        private long deadline;
-        private const int SelectId = 0x3752;
+        private int armedAt, id;
+        private Keys key;
+        private IntPtr expected;
+        private static int sequence = 0x3751;
 
         internal WindowPicker(IntPtr owner) : this(
-            () => RegisterHotKey(owner, SelectId, 0x4003, (uint)Keys.F8),
-            () => UnregisterHotKey(owner, SelectId), Desktop.GetForegroundWindow,
-            () => (long)(Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency)) { }
+            (number, code) => RegisterHotKey(owner, number, 0x4003, (uint)code),
+            number => UnregisterHotKey(owner, number), Desktop.GetForegroundWindow,
+            () => Environment.TickCount) { this.owner = owner; }
 
-        internal WindowPicker(Func<bool> register, Action unregister, Func<IntPtr> foreground, Func<long> milliseconds)
+        internal WindowPicker(Func<int, Keys, bool> register, Action<int> unregister, Func<IntPtr> foreground, Func<int> milliseconds)
         {
             this.register = register; this.unregister = unregister; this.foreground = foreground; this.milliseconds = milliseconds;
         }
 
-        internal bool Arm(Action<IntPtr> callback)
+        internal bool Arm(Action<IntPtr> callback, IntPtr original = default(IntPtr))
         {
-            if (receive != null || !register()) return false;
-            deadline = milliseconds() + 15000;
+            if (receive != null || sequence >= 0xbfff) return false;
+            expected = original;
+            key = expected == IntPtr.Zero ? Keys.F8 : Keys.F9;
+            id = ++sequence;
+            if (!register(id, key)) return false;
+            armedAt = milliseconds();
             receive = callback;
             Application.AddMessageFilter(this);
             return true;
@@ -55,17 +63,28 @@ namespace IMHelper.App
 
         public bool PreFilterMessage(ref Message message)
         {
-            if (receive == null || message.Msg != 0x312 || message.WParam.ToInt32() != SelectId) return false;
-            Select();
+            if (receive == null || message.HWnd != owner || message.Msg != 0x312 || message.WParam != new IntPtr(id)) return false;
+            int payload = message.LParam.ToInt32();
+            if ((payload >> 16) != (int)key || (payload & 0xFFFF) != 3) Finish(IntPtr.Zero);
+            else Select(GetMessageTime());
             return true;
         }
 
-        internal void Expire() { if (receive != null && milliseconds() >= deadline) Select(); }
-        internal void Select()
+        internal void Expire() { if (receive != null && unchecked((uint)(milliseconds() - armedAt)) >= 15000) Finish(IntPtr.Zero); }
+        internal void Select(int posted)
+        {
+            if (receive == null) return;
+            int now = milliseconds();
+            if (unchecked(posted - armedAt) <= 0 || unchecked((uint)(now - posted)) > 150 ||
+                unchecked((uint)(now - armedAt)) >= 15000) { Finish(IntPtr.Zero); return; }
+            var window = foreground();
+            Finish(expected == IntPtr.Zero || expected == window ? window : IntPtr.Zero);
+        }
+
+        private void Finish(IntPtr window)
         {
             var callback = receive;
             if (callback == null) return;
-            var window = milliseconds() < deadline ? foreground() : IntPtr.Zero;
             Dispose();
             callback(window);
         }
@@ -75,7 +94,7 @@ namespace IMHelper.App
             if (receive == null) return;
             receive = null;
             Application.RemoveMessageFilter(this);
-            unregister();
+            unregister(id);
         }
     }
 
@@ -139,6 +158,11 @@ namespace IMHelper.App
         }
 
         internal void Changed(IntPtr window) { if (window != selected) Revoke(); }
+        internal bool Confirm(IntPtr window)
+        {
+            if (window == IntPtr.Zero || selected != window) Revoke();
+            return Valid;
+        }
         internal bool Valid
         {
             get

@@ -68,21 +68,36 @@ internal static class DesktopCheck
     private static void CheckSelection()
     {
         int registrations = 0, reads = 0, callbacks = 0;
-        long clock = 0;
+        int clock = 0;
         var target = new IntPtr(101);
         var other = new IntPtr(102);
         IntPtr chosen = IntPtr.Zero;
-        using (var picker = new WindowPicker(() => ++registrations == 1, () => registrations--,
-            () => { reads++; return target; }, () => clock))
+        var foreground = target;
+        using (var picker = new WindowPicker((number, key) => ++registrations == 1, number => registrations--,
+            () => { reads++; return foreground; }, () => clock))
         {
             Action<IntPtr> accept = value => { callbacks++; chosen = value; };
             Require(picker.Arm(accept) && !picker.Arm(accept), "one-hotkey");
-            picker.Select(); picker.Select();
+            picker.Select(++clock); picker.Select(clock);
             Require(chosen == target && registrations == 0 && reads == 1 && callbacks == 1, "select-once");
-            picker.Arm(accept); clock = 15000; picker.Expire();
+            picker.Arm(accept); clock += 15000; picker.Expire();
             Require(chosen == IntPtr.Zero && registrations == 0 && reads == 1, "timeout");
-            picker.Arm(accept); picker.Dispose(); picker.Select();
+            picker.Arm(accept); picker.Dispose(); picker.Select(++clock);
             Require(registrations == 0 && reads == 1 && callbacks == 2, "cancel");
+            picker.Arm(accept); picker.Select(clock - 1);
+            Require(reads == 1 && chosen == IntPtr.Zero && registrations == 0, "prior-message");
+            picker.Arm(accept); clock += 500; picker.Select(clock - 300);
+            Require(reads == 1 && chosen == IntPtr.Zero && registrations == 0, "queued-message");
+            int identityReads = 0;
+            Action<IntPtr> confirm = value => { if (value != IntPtr.Zero) identityReads++; };
+            picker.Arm(accept); picker.Select(++clock);
+            Require(chosen == target && identityReads == 0, "freeze-no-access");
+            picker.Arm(confirm, chosen); foreground = other; picker.Select(++clock);
+            Require(identityReads == 0 && registrations == 0, "changed-before-confirm");
+            foreground = target; picker.Select(++clock);
+            Require(identityReads == 0, "no-rebind");
+            picker.Arm(confirm, target); picker.Select(++clock);
+            Require(identityReads == 1 && registrations == 0, "confirm-original");
         }
         int checks = 0;
         using (var selection = new Selection(target, () => target, () => { checks++; return true; }))
