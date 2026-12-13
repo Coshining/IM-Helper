@@ -137,6 +137,7 @@ internal static partial class Probe
         Run("registration", Registration);
         Run("controls", ConsoleChecks);
         Run("replies", Replies);
+        Run("decisions", Decisions);
         Lifetime.Cancel();
         Lifetime.Dispose();
         Console.WriteLine("INFO completed");
