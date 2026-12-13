@@ -18,6 +18,9 @@ namespace IMHelper.Learning
         internal bool LoseCreateReply { get; set; }
         internal bool WrongFile { get; set; }
         internal Tune Submitted { get; private set; }
+        internal string ServiceStatus = "RUNNING";
+        internal Deployment Deployed { get; private set; }
+        internal readonly List<Generation> Inference = new List<Generation>();
 
         internal Bailian Client()
         {
@@ -54,6 +57,19 @@ namespace IMHelper.Learning
                         validation_datasets = new[] { new Dataset("file-2") } } };
                 case "POST /api/v1/fine-tunes/job-qa/cancel":
                     return new Response { output = new Output { status = "success" } };
+                case "POST /api/v1/deployments":
+                    Deployed = Decode<Deployment>(request.Content.ReadAsStringAsync().Result);
+                    return new Response { output = new Output { deployed_model = "mu-qa" } };
+                case "GET /api/v1/deployments/mu-qa":
+                    return new Response { output = new Output { deployed_model = "mu-qa", model_name = "model-qa", status = ServiceStatus } };
+                case "POST /api/v1/deployments/mu-qa/stop":
+                    return new Response { output = new Output { deployed_model = "mu-qa", status = "STOPPING" } };
+                case "POST /api/v1/services/aigc/text-generation/generation":
+                    var query = Decode<Generation>(request.Content.ReadAsStringAsync().Result);
+                    Inference.Add(query);
+                    string answer = query.model == "mu-qa" ? "合成丙" : query.input.messages.Length == 2 ? "合成乙" : "合成甲";
+                    var choice = new Choice { message = new MessageBody("assistant", answer) };
+                    return new Response { output = new Output { choices = new[] { choice } }, usage = new Tokens { total_tokens = 2 } };
                 default: throw new NotSupportedException("Unknown synthetic request");
             }
         }
