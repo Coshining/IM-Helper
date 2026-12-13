@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using IMHelper.Replies;
 
 namespace IMHelper.App
 {
@@ -26,12 +27,57 @@ namespace IMHelper.App
         internal readonly Snapshot View;
         internal readonly CancellationToken Stop;
         internal readonly bool Baseline;
+        internal VerifiedIdentity Identity { get; set; }
+        internal bool Verified { get { return Identity != null && !Scope.Stop.IsCancellationRequested &&
+            !Stop.IsCancellationRequested && Identity.Valid(Scope); } }
         internal DesktopTurn(DesktopScope scope, IntPtr window, int generation, Snapshot view,
             CancellationToken stop, bool baseline)
         {
             Scope = scope; Window = window; Generation = generation;
             View = view; Stop = stop; Baseline = baseline;
         }
+    }
+
+    internal sealed class VerifiedIdentity
+    {
+        internal readonly string Plugin, Account, Contact, Speaker;
+        internal readonly bool Group;
+        internal readonly long Binding, Round, Revision;
+        internal readonly CancellationToken Revoked;
+        private readonly Func<bool> recheck;
+
+        internal VerifiedIdentity(string plugin, string account, string contact, bool group, string speaker,
+            long binding, long round, long revision, CancellationToken revoked, Func<bool> recheck)
+        {
+            Plugin = plugin; Account = account; Contact = contact; Group = group; Speaker = speaker;
+            Binding = binding; Round = round; Revision = revision; Revoked = revoked; this.recheck = recheck;
+        }
+
+        internal bool Valid(DesktopScope scope)
+        {
+            return !Revoked.IsCancellationRequested && Revoked.CanBeCanceled && !scope.Synthetic &&
+                !String.IsNullOrWhiteSpace(Plugin) && Account == scope.Account && Contact == scope.Contact &&
+                Group == scope.Group && Binding > 0 && Round > 0 && Revision > 0 && recheck != null && recheck();
+        }
+    }
+
+    internal sealed class ObservedChat
+    {
+        internal readonly Snapshot View;
+        internal readonly IntPtr Window;
+        internal readonly int Generation;
+        internal readonly bool Baseline;
+        internal readonly VerifiedIdentity Identity;
+        internal ObservedChat(Snapshot view, IntPtr window, int generation, bool baseline, VerifiedIdentity identity)
+        {
+            View = view; Window = window; Generation = generation; Baseline = baseline; Identity = identity;
+        }
+    }
+
+    internal interface IDesktopObserver : IDisposable
+    {
+        ObservedChat Current { get; }
+        bool Recheck(ObservedChat chat);
     }
 
     internal sealed class Suggestions
@@ -65,6 +111,26 @@ namespace IMHelper.App
             new SortedDictionary<string, Func<DesktopScope, Control>>();
         internal IDesktopReplies Replies { get; set; }
         internal IDesktopActions Actions { get; set; }
+        internal readonly DesktopGate Gate = new DesktopGate();
+        internal readonly SortedDictionary<string, Func<DesktopScope, IDesktopObserver>> Observers =
+            new SortedDictionary<string, Func<DesktopScope, IDesktopObserver>>();
+        internal readonly List<Action<DesktopTurn, ReplyContext>> ContextSources = new List<Action<DesktopTurn, ReplyContext>>();
+        internal event Action<DesktopTurn> Observed;
+
+        internal void Publish(DesktopTurn turn)
+        {
+            if (Observed != null && turn.Verified) Observed(turn);
+        }
+
+        internal void Enrich(DesktopTurn turn, ReplyContext context)
+        {
+            foreach (var source in ContextSources)
+            {
+                if (!turn.Verified) throw new OperationCanceledException();
+                source(turn, context);
+            }
+            if (!turn.Verified) throw new OperationCanceledException();
+        }
 
         internal DesktopModules()
         {
