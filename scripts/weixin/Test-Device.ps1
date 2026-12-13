@@ -13,24 +13,28 @@ try {
         Write-Output $message
     }
     Trace "synthetic start ps=$($PSVersionTable.PSVersion) window=$($SyntheticWindow.IsPresent)"
-    $bin = Join-Path $root '.codex/weixin-device'
+    $bin = Join-Path $root ('.codex/weixin-device/' + [Guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($bin)
     $exe = Join-Path $bin 'Checks.exe'
     $fx = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
     $refs = @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { '/r:' + (Join-Path $fx "WPF/$_.dll") }
     $sources = @('observer/App/Ports.cs','observer/App/DesktopGate.cs','observer/Decisions/Desktop/WritePort.cs',
-        'observer/Timeline.cs','observer/Audit.cs','observer/Windows/Weixin.cs','observer/Windows/Desktop.cs',
+        'observer/Timeline.cs','observer/Audit.cs','observer/Diagnostics/LogRetention.cs','observer/Diagnostics/RetentionPolicy.cs',
+        'observer/Windows/Weixin.cs','observer/Windows/Desktop.cs',
         'observer/Observation/WindowLifetime.cs','observer/Replies/ReplyContext.cs','observer/Replies/ReplyPreview.cs',
         'observer/Replies/ReplyStore.cs','observer/Replies/CloudReplyService.cs','observer/Replies/ReplyResult.cs',
         'observer/Decisions/Contracts.cs','observer/Decisions/Policy.cs','observer/Decisions/Vault.cs')
     $sources = $sources | ForEach-Object { (Resolve-Path -LiteralPath $_).Path }
-    $sources += Get-ChildItem -Path 'observer/WeixinAdapter','scripts/weixin' -File -Filter '*.cs' | ForEach-Object FullName
+    $sources += Get-ChildItem -Path 'observer/WeixinAdapter','observer/WeixinAdapter/Root','scripts/weixin' -File -Filter '*.cs' | ForEach-Object FullName
     & "$fx/csc.exe" /nologo /define:IMHELPER_APP /codepage:65001 /langversion:5 /platform:x64 /warnaserror /r:System.Net.Http.dll /r:System.Security.dll /r:System.Runtime.Serialization.dll "/out:$exe" @refs @sources
     if ($LASTEXITCODE) { throw 'device compile failed' }
     $options = @()
     if ($SyntheticWindow) { $options += '--synthetic-window' }
-    & $exe @options | ForEach-Object { Trace $_ }
-    if ($LASTEXITCODE) { throw 'synthetic checks failed' }
+    Push-Location $bin
+    try {
+        & $exe @options | ForEach-Object { Trace $_ }
+        if ($LASTEXITCODE) { throw 'synthetic checks failed' }
+    } finally { Pop-Location }
     Trace 'synthetic pass'
 } catch {
     Trace "failed line=$($_.InvocationInfo.ScriptLineNumber)"

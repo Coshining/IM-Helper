@@ -16,12 +16,14 @@ namespace IMHelper.App
         {
             var profile = new IMHelper.WeixinDevice.Profile();
             var preflight = new Preflight(profile);
+            var roots = new RootCheckEntry(preflight, () => new WindowsRoot());
             var driver = new IMHelper.WeixinDevice.WriteDriver(preflight.Connect);
             WriteDriver = driver;
             Observers.Add("普通微信 · 结构化核验", driver.Bind);
+            Observers.Add(RootCheckEntry.Mode, roots.Run);
             Observers.Add("微信日常 · 独立授权", scope => driver.Bind(scope));
             Pages.Add("微信设备", scope => WindowGrant.Restricted(scope) ?
-                (Control)new DevicePage(scope, preflight) : new DailyPage(scope, Gate, profile));
+                (Control)new DevicePage(scope, roots.For(scope)) : new DailyPage(scope, Gate, profile));
         }
     }
 }
@@ -36,13 +38,20 @@ namespace IMHelper.WeixinDevice
                 Margin = new Padding(4, 7, 4, 7) };
         }
 
-        internal DevicePage(DesktopScope scope, Preflight preflight)
+        internal DevicePage(DesktopScope scope, RootCheckEntry.Report report)
         {
             AutoScroll = true; FlowDirection = FlowDirection.TopDown; WrapContents = false; Padding = new Padding(16);
-            var result = TextLine(preflight.Check(scope, () => !IsDisposed && !scope.Stop.IsCancellationRequested));
+            var result = TextLine("根控件兼容性：未知");
+            report.Changed = value => {
+                if (!IsDisposed && !scope.Stop.IsCancellationRequested)
+                    result.Text = "根控件兼容性：" + (value == RootResult.Match ? "匹配" :
+                        value == RootResult.Mismatch ? "不匹配" : "未知");
+            };
+            report.Changed(report.Result);
+            Disposed += delegate { report.Changed = null; };
             Controls.AddRange(new Control[] {
                 TextLine("普通微信 4.2.1.11 · 限定文件传输助手独立窗"), result,
-                TextLine("不重新选窗、查找其他窗口、截屏或读取聊天。标题和 OCR 均不是身份证据。"),
+                TextLine("仅在选择“普通微信 · 仅检查根控件”并完成两次选窗确认后检查一次。匹配仅表示独立聊天窗结构相符，不证明账号或联系人身份。"),
                 TextLine("未授权未读发现、打开或发送。不能核实空草稿、输入保护、本人方向、原消息锚点和回显，W3 / W4 / W6 / W7 未实测。") });
         }
     }

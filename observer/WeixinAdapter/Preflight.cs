@@ -52,6 +52,13 @@ namespace IMHelper.WeixinDevice
             return Live() && valid != null && valid() && original.Valid() && Live();
         }
 
+        internal bool CurrentFor(DesktopScope owner)
+        {
+            if (owner == scope && Current(() => true)) return true;
+            retired = true;
+            return false;
+        }
+
         internal bool Verify(Profile profile, Func<bool> valid)
         {
             try
@@ -72,10 +79,15 @@ namespace IMHelper.WeixinDevice
         private readonly ConditionalWeakTable<DesktopScope, WindowGrant> grants = new ConditionalWeakTable<DesktopScope, WindowGrant>();
         internal Preflight(Profile profile) { this.profile = profile; }
 
+        internal WindowGrant Grant(DesktopScope scope)
+        {
+            return grants.GetValue(scope, selected => new WindowGrant(selected));
+        }
+
         private bool Verify(DesktopScope scope, Func<bool> valid)
         {
             return scope != null && WindowGrant.Restricted(scope) &&
-                grants.GetValue(scope, selected => new WindowGrant(selected)).Verify(profile, valid);
+                Grant(scope).Verify(profile, valid);
         }
 
         internal string Check(DesktopScope scope, Func<bool> valid)
@@ -87,11 +99,7 @@ namespace IMHelper.WeixinDevice
         internal IChatDevice Connect(DesktopScope scope)
         {
             if (scope == null || scope.Synthetic || scope.Stop.IsCancellationRequested) return null;
-            if (WindowGrant.Restricted(scope))
-            {
-                Verify(scope, () => true);
-                return null;
-            }
+            if (WindowGrant.Restricted(scope)) return null;
             if (profile.DailyConsent == null || profile.DailyTarget == null || profile.DailyIdentity == null ||
                 profile.Round == null || !scope.Stop.CanBeCanceled || !profile.DailyConsent(scope)) return null;
             var target = profile.DailyTarget(scope);
