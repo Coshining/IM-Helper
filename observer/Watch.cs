@@ -152,7 +152,9 @@ internal sealed class Watch : IDisposable
             Interrupt();
             return;
         }
-        if (DateTime.UtcNow >= next)
+        bool checkMain = visibleFrame && hadSlot && Target.Kind == Kind.Main &&
+            !demo && Desktop.GetForegroundWindow() == Target.Handle;
+        if (checkMain || DateTime.UtcNow >= next)
         {
             next = DateTime.UtcNow.AddMilliseconds(380);
             using (var image = demo ? null : Desktop.Capture(Target, area))

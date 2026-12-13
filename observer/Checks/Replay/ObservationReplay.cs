@@ -78,6 +78,12 @@ internal static class ObservationReplay
             Require(watch.Preview == null, "action.rejectLateABA");
             Finish(watch, surface);
             Require(watch.Preview == Recognizer.Frames[3], "action.freshAfterABA");
+            surface.Frame = 1;
+            ReplayClock.UtcNow = ReplayClock.UtcNow.AddMilliseconds(120);
+            watch.Tick(surface.Area, new Rectangle(610, 0, 360, 640), null);
+            Require(watch.Preview == null, "switch.mainBeforePoll");
+            Finish(watch, surface);
+            Require(watch.Preview == Recognizer.Frames[1] && watch.Added == 0, "switch.mainRebound");
             var replaced = new Surface(1, Kind.Main, "Weixin", surface.Area, 3);
             Desktop.Layers[0] = replaced;
             Require(!watch.CanReuse(replaced.Target) && watch.Preview == null, "window.recycledRejected");
