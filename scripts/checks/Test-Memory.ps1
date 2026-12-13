@@ -260,6 +260,21 @@ static class MemoryChecks
                 record.Service.Consent(record.Chat,false,true);
             app.Enrich(turn,context);
             Check(context.Profile.Contains("文字") && !context.Profile.Contains("保密"),"approved only");
+            using (var record = new DesktopArchive(path,scope,"test","合成",false))
+                record.Service.Consent(record.Chat,false,false);
+            var afterRevoke = new ReplyContext();
+            app.Enrich(turn,afterRevoke);
+            Check(afterRevoke.Profile == null,"revoked before next preview");
+            var late = new DesktopTurn(scope,IntPtr.Zero,1,new Snapshot("合成",view.Rows[0],view.Rows[1],new Bubble(false,"后续")),stop.Token,false);
+            late.Identity = turn.Identity;
+            app.Publish(late);
+            using (var record = new DesktopArchive(path,scope,"test","合成",false))
+            {
+                Check(record.Service.ReadHistory(record.Chat).Messages.Length == 2,"revoked before next observation");
+                record.Service.Consent(record.Chat,false,true);
+            }
+            app.Enrich(turn,afterRevoke);
+            Check(afterRevoke.Profile == context.Profile,"explicit renewal");
             var renamed = new DesktopTurn(scope,IntPtr.Zero,2,new Snapshot("改名",view.Rows),stop.Token,true);
             renamed.Identity = turn.Identity;
             context.Profile = null;

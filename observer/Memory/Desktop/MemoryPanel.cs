@@ -39,7 +39,8 @@ namespace IMHelper.Memory
                 return;
             }
             Controls.Add(Ui.Label("本机账号：" + scope.Account + (scope.Group ? "    群编号：" : "    联系人编号：") + scope.Contact, 580));
-            Controls.Add(Ui.Label("此处只管理本地档案。昵称、手填编号和未核验的窗口均不能作为自动入库依据。", 580));
+            Controls.Add(Ui.Label("首次使用：填写插件编号与会话标题，确认新建后勾选所需权限并保存。已有档案可只填插件编号打开。", 580));
+            Controls.Add(Ui.Label("仅核验成功的会话可自动写入。关闭档案不撤权；停止保存和引用请选“全部撤销”，清除本机记录请选“删除会话”。", 580));
             Controls.Add(Ui.Row(Ui.Label("插件编号", 90), plugin, Ui.Label("会话标题", 90), title));
             Controls.Add(Ui.Row(Command("打开档案", () => Open(false), true), Command("确认新建", () => Open(true)),
                 Command("关闭档案", CloseArchive), Command("清理过期数据", Sweep)));
