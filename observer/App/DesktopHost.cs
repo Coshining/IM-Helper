@@ -22,6 +22,7 @@ namespace IMHelper.App
         private DesktopScope scope;
         private CancellationTokenSource session;
         private IDesktopObserver observer;
+        private WindowWorkspaces workspaces;
         private ObservedChat active;
         private ObservedChat revoked;
         private int sample, generation;
@@ -86,6 +87,7 @@ namespace IMHelper.App
                 scope.Group != affected.Group || scope.Synthetic != affected.Synthetic ||
                 (scope != affected && (scope.VerifiedPlugin == null || scope.VerifiedPlugin != affected.VerifiedPlugin))) return;
             modules.Gate.Pause();
+            if (workspaces != null) workspaces.Invalidate();
             revoked = active ?? revoked;
             active = null;
             Pane.Reset(false);
@@ -186,6 +188,13 @@ namespace IMHelper.App
                 }
                 observer = candidate;
                 if (observer == null) throw new InvalidOperationException();
+                var source = observer as IDesktopWindowSource;
+                if (source != null && DiagnosticPage.Allowed(scope))
+                {
+                    Pane.Hide();
+                    workspaces = new WindowWorkspaces(Console, modules, source, scope, testing,
+                        () => !locked && !exiting && !stop.WaitOne(0) && selected == scope, Pause);
+                }
             }
             Poll();
             Audit.Write("desktop_enabled mode=" + mode);
@@ -218,7 +227,8 @@ namespace IMHelper.App
             {
                 Pause(); Console.Status.Text = "指定窗口失焦或已重建，授权作废。请重新选窗。"; return;
             }
-            if (observer != null)
+            if (workspaces != null) workspaces.Update();
+            else if (observer != null)
             {
                 var frame = selection == null ? observer.Current : null;
                 if (frame != null && Console.AssistantOnly && !AssistantTarget.Valid(scope, frame)) frame = null;
@@ -245,6 +255,7 @@ namespace IMHelper.App
             int pending = modules.Actions == null ? 0 : modules.Actions.Pending;
             string state = scope == null ? "已暂停" : scope.Synthetic ? "离线演练 · 不外发" :
                 Console.AssistantOnly && active == null ? (modules.WriteDriver == null ? "未接入微信驱动" : "微信已注册 · 身份未认证，禁止发送") :
+                workspaces != null ? "正在观察 " + workspaces.Count + " 个窗口" :
                 observer == null ? "本地工具 · 不观察" : active == null ? "等待可核对的会话" : "观察中 · 1 个会话";
             string text = state + "  |  托管 " + managed + "  ·  待办 " + pending;
             if (scope != null) Console.Status.Text = privacyNotice ?? text;
@@ -277,6 +288,7 @@ namespace IMHelper.App
             active = revoked = null;
             follow.Embed();
             if (session != null) StopPart(session.Cancel);
+            if (workspaces != null) { StopPart(workspaces.Dispose); workspaces = null; Pane.Show(); }
             if (scope != null) scope.RequestPrivacyCleanup = null;
             StopPart(() => Pane.Reset(false));
             if (modules.Actions != null) StopPart(modules.Actions.Pause);

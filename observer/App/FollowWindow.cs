@@ -8,13 +8,15 @@ namespace IMHelper.App
     {
         private readonly ConsoleWindow console;
         private readonly ReplyPane pane;
+        private readonly Control home;
         private readonly Button edge = Ui.Button("助手 ‹", true);
         private bool expanded;
         private IntPtr attached;
 
-        internal FollowWindow(ConsoleWindow console, ReplyPane pane)
+        internal FollowWindow(ConsoleWindow console, ReplyPane pane, Control home = null)
         {
             this.console = console; this.pane = pane;
+            this.home = home ?? console.Session;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
@@ -35,7 +37,7 @@ namespace IMHelper.App
         internal void Embed()
         {
             attached = IntPtr.Zero; expanded = false;
-            if (pane.Parent == this) { console.Session.Controls.Add(pane); pane.Visible = true; pane.BringToFront(); }
+            if (pane.Parent == this) { home.Controls.Add(pane); pane.Visible = true; pane.BringToFront(); }
             Hide();
         }
 
