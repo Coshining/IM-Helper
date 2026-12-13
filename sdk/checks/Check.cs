@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using IMHelper.Extensions.V1;
+using IMHelper.Extensions;
 
 internal static partial class Check
 {
@@ -31,7 +32,14 @@ internal static partial class Check
     {
         try
         {
+            var simulator = new VirtualIM(args[2]);
+            if (args[0] == "Inspect") { Console.WriteLine(simulator.Inspect()); return 0; }
+            var package = new Package(args[1], args[0] == "Seal");
+            if (args[0] == "Seal") { Console.WriteLine(package.Digest); return 0; }
             Protocol();
+            var result = simulator.Certify(package);
+            if (args[0] == "Preview") Console.WriteLine(result);
+            Console.WriteLine("02 虚拟 IM " + args[2] + " 认证通过：换人、切窗、方向、同文、草稿、建议");
             return 0;
         }
         catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); }
