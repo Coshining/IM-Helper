@@ -8,6 +8,9 @@ internal sealed partial class ActionChecks
         private int version;
         private Snapshot view;
         internal int Calls;
+#if CONFIRM
+        internal Action OnConfirm;
+#endif
         public bool Revoked { get; set; }
 
         internal void Bind(Surface surface, int generation, Snapshot snapshot)
@@ -20,6 +23,9 @@ internal sealed partial class ActionChecks
         public bool IsCurrent(Target target, int generation, Snapshot snapshot)
         {
             Calls++;
+#if CONFIRM
+            if (Calls == 2 && OnConfirm != null) OnConfirm();
+#endif
             return !Revoked && Desktop.Layers.Contains(original) && ReferenceEquals(original.Target, target) &&
                 version == generation && ReferenceEquals(view, snapshot);
         }
@@ -132,5 +138,8 @@ internal sealed partial class ActionChecks
         using (var test = new ActionChecks(true)) test.Refresh(false);
         using (var test = new ActionChecks(true)) test.Refresh(true);
         Console.WriteLine("binding pass={0} fail={1}", passed - pass, failed - fail);
+#if CONFIRM
+        RunConfirm();
+#endif
     }
 }

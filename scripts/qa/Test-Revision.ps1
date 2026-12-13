@@ -136,6 +136,10 @@ try {
             $options += '/define:BINDING'
             $extra += Join-Path $PSScriptRoot 'dispatch/BindingChecks.cs'
             Report 'binding=synthetic-surface-generation-snapshot'
+            if ((Source 'Watch.cs').Contains('private bool ConfirmBinding(')) {
+                $options += '/define:CONFIRM'
+                $extra += Join-Path $PSScriptRoot 'dispatch/ConfirmChecks.cs'
+            }
         }
         if (($app -contains $lifetime) -and (Source 'Host.cs') -match 'edge\.Fold\(') {
             $options += '/define:EDGE'
