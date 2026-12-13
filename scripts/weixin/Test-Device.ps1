@@ -23,9 +23,10 @@ try {
         'observer/Windows/Weixin.cs','observer/Windows/Desktop.cs',
         'observer/Observation/WindowLifetime.cs','observer/Replies/ReplyContext.cs','observer/Replies/ReplyPreview.cs',
         'observer/Replies/ReplyStore.cs','observer/Replies/CloudReplyService.cs','observer/Replies/ReplyResult.cs',
-        'observer/Decisions/Contracts.cs','observer/Decisions/Policy.cs','observer/Decisions/Vault.cs')
+        'observer/App/Privacy/Revocation.cs','observer/Privacy/DesktopRegistration.cs',
+        'observer/Privacy/IPrivacyCleaner.cs','observer/Privacy/PrivacyTarget.cs','observer/Privacy/PrivacyRegistry.cs')
     $sources = $sources | ForEach-Object { (Resolve-Path -LiteralPath $_).Path }
-    $sources += Get-ChildItem -Path 'observer/WeixinAdapter','observer/WeixinAdapter/Root','scripts/weixin' -File -Filter '*.cs' | ForEach-Object FullName
+    $sources += Get-ChildItem -Path 'observer/Decisions','observer/WeixinAdapter','observer/WeixinAdapter/Root','scripts/weixin' -File -Filter '*.cs' | ForEach-Object FullName
     & "$fx/csc.exe" /nologo /define:IMHELPER_APP /codepage:65001 /langversion:5 /platform:x64 /warnaserror /r:System.Net.Http.dll /r:System.Security.dll /r:System.Runtime.Serialization.dll "/out:$exe" @refs @sources
     if ($LASTEXITCODE) { throw 'device compile failed' }
     $options = @()

@@ -41,21 +41,60 @@ namespace IMHelper.WeixinDevice
         private VerifiedChat session;
         private IChatDevice device;
         private volatile Ticket pending;
+        private readonly object bindingLock = new object();
+        private int inFlight;
+        internal Func<string, string, bool, bool> Permitted { get; set; }
+
+        private bool Allowed(DesktopScope scope)
+        {
+            return !scope.Synthetic && !WindowGrant.Restricted(scope) && scope.CanAccess(VerifiedChat.Plugin) &&
+                (Permitted == null || Permitted(scope.Account, scope.Contact, scope.Group));
+        }
+
+        internal bool Drain(Func<VerifiedIdentity, bool> matches)
+        {
+            lock (bindingLock)
+            {
+                var identity = session == null ? null : session.CachedIdentity;
+                var ticket = pending;
+                if (identity == null && ticket != null) identity = ticket.Turn.Identity;
+                if (identity != null && !matches(identity)) return true;
+                if (Volatile.Read(ref inFlight) != 0) return false;
+                if (identity == null) return device == null;
+                if (ticket != null && ticket.Turn.Identity != identity) return false;
+                pending = null;
+                device = null;
+                session.Dispose();
+                return identity.Revoked.IsCancellationRequested && session.CachedIdentity == null;
+            }
+        }
 
         internal WriteDriver(Func<DesktopScope, IChatDevice> connect) { this.connect = connect; }
 
         internal IDesktopObserver Bind(DesktopScope scope)
         {
-            if (session != null) session.Dispose();
-            pending = null;
-            var connected = scope.Synthetic || scope.Stop.IsCancellationRequested ? null : connect(scope);
-            device = WindowGrant.Restricted(scope) ? null : connected;
-            return session = new VerifiedChat(scope, () => device == null ? null : device.Read());
+            lock (bindingLock)
+            {
+                if (session != null) session.Dispose();
+                pending = null;
+                device = Allowed(scope) ? connect(scope) : null;
+                return session = new VerifiedChat(scope, () => {
+                    Interlocked.Increment(ref inFlight);
+                    try
+                    {
+                        var current = device;
+                        if (current == null || !Allowed(scope)) return null;
+                        var frame = current.Read();
+                        return current == device && Allowed(scope) ? frame : null;
+                    }
+                    finally { Interlocked.Decrement(ref inFlight); }
+                });
+            }
         }
 
         private bool Active(Ticket ticket)
         {
-            return !WindowGrant.Restricted(ticket.Turn.Scope) && pending == ticket &&
+            return Allowed(ticket.Turn.Scope) && pending == ticket &&
                 !ticket.Stop.IsCancellationRequested && !ticket.Turn.Stop.IsCancellationRequested &&
                 !ticket.Turn.Scope.Stop.IsCancellationRequested && !ticket.Turn.Identity.Revoked.IsCancellationRequested;
         }
@@ -99,6 +138,13 @@ namespace IMHelper.WeixinDevice
 
         public Verification Prepare(DesktopTurn turn, Guid intent, Preview preview, CancellationToken stop)
         {
+            Interlocked.Increment(ref inFlight);
+            try { return PrepareCore(turn, intent, preview, stop); }
+            finally { Interlocked.Decrement(ref inFlight); }
+        }
+
+        private Verification PrepareCore(DesktopTurn turn, Guid intent, Preview preview, CancellationToken stop)
+        {
             if (turn == null || WindowGrant.Restricted(turn.Scope) || session == null || pending != null || intent == Guid.Empty || !stop.CanBeCanceled ||
                 stop.IsCancellationRequested || preview == null || String.IsNullOrWhiteSpace(preview.Body) ||
                 preview.Body.Contains("\0") || preview.ExpiresUtc.Kind != DateTimeKind.Utc ||
@@ -140,6 +186,13 @@ namespace IMHelper.WeixinDevice
         }
 
         public async Task<Echo> CommitAsync(DesktopTurn turn, Operation operation, CancellationToken stop)
+        {
+            Interlocked.Increment(ref inFlight);
+            try { return await CommitCore(turn, operation, stop); }
+            finally { Interlocked.Decrement(ref inFlight); }
+        }
+
+        private async Task<Echo> CommitCore(DesktopTurn turn, Operation operation, CancellationToken stop)
         {
             var ticket = pending;
             if (ticket == null || ticket.Consumed || operation == null || operation.Id != ticket.Id) return null;

@@ -117,16 +117,17 @@ namespace IMHelper.WeixinDevice
         private Reading active;
         private ObservedChat current;
         private CancellationTokenSource revoked;
-        private bool closed;
+        private volatile bool closed;
+        internal VerifiedIdentity CachedIdentity { get { var frame = current; return frame == null ? null : frame.Identity; } }
         private int generation;
 
         internal VerifiedChat(DesktopScope scope, Func<Reading> read) { this.scope = scope; this.read = read; }
 
         private Reading Read()
         {
-            if (closed || scope.Synthetic || scope.Stop.IsCancellationRequested) return null;
+            if (closed || scope.Synthetic || !scope.CanAccess(Plugin)) return null;
             var next = read();
-            return next != null && next.Valid(scope) ? next : null;
+            return !closed && next != null && next.Valid(scope) && scope.CanAccess(Plugin) ? next : null;
         }
 
         private void Reset()
@@ -149,7 +150,7 @@ namespace IMHelper.WeixinDevice
                     stamp.Round <= active.Target.Round || stamp.Context <= active.Target.Context || next.Tail <= active.Tail;
                 Reset();
                 active = next;
-                revoked = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop);
+                revoked = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop, scope.PrivacyToken(Plugin));
                 ObservedChat bound = null;
                 var proof = new VerifiedIdentity(Plugin, stamp.Account, stamp.Chat, stamp.Group, stamp.Speaker,
                     stamp.Binding, stamp.Round, stamp.Context, revoked.Token, () => Recheck(bound), next.SourcePosition);
