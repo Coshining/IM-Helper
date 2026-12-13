@@ -90,10 +90,14 @@ internal static partial class Probe
             var consent = (CheckBox)Get(console, "Consent");
             var tabs = (TabControl)Get(console, "Tabs");
             Check("ui.initial", !console.Visible && mode.SelectedIndex == 0 && !consent.Checked && tabs.TabCount == 1);
-            mode.SelectedIndex = 2;
-            consent.Checked = true;
-            mode.SelectedIndex = 0;
-            Check("T18.scopeConsentReset", !consent.Checked);
+            if (mode.Items.Count > 2)
+            {
+                mode.SelectedIndex = 2;
+                consent.Checked = true;
+                mode.SelectedIndex = 0;
+                Check("T18.scopeConsentReset", !consent.Checked);
+            }
+            else Check("T18.observerModeAvailable", false);
             Call(console, "Bind", Scope("alpha"));
             Check("ui.demoTab", tabs.TabCount == 2 && tabs.TabPages.Contains((TabPage)Get(console, "Session")));
             Call(console, "Bind", (object)null);
@@ -128,8 +132,7 @@ internal static partial class Probe
             String.IsNullOrWhiteSpace((string)Get(unknown, "Second")) && ((string)Get(unknown, "Risk")).Contains("核验"));
     }
 
-    [STAThread]
-    private static int Main()
+    private static int Inspect()
     {
         if (App.Location != Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Observer.exe")) return 1;
         Run("create", delegate { modules = New("DesktopModules"); });
@@ -139,6 +142,7 @@ internal static partial class Probe
         Run("replies", Replies);
         Run("decisions", Decisions);
         Run("pane", Pane);
+        Run("host", Host);
         Lifetime.Cancel();
         Lifetime.Dispose();
         Console.WriteLine("INFO completed");
