@@ -57,15 +57,25 @@ internal static class Desktop
         return reached;
     }
 
+    internal static Rectangle ReadableArea(Size size, int dpi)
+    {
+        int header = 20 * dpi / 96;
+        int bottom = size.Height - (int)Math.Round(141.0 * dpi / 96);
+        return Rectangle.FromLTRB(0, header, size.Width, bottom);
+    }
+
     internal static Bitmap Capture(Target target, Rectangle area)
     {
         if (!Clear(target, area)) return null;
+        int dpi = GetDpiForWindow(target.Handle);
+        var region = ReadableArea(area.Size, dpi);
+        if (dpi <= 0 || region.Height < 100) return null;
         var image = new Bitmap(area.Width, area.Height);
         try
         {
             using (var graphics = Graphics.FromImage(image))
-                graphics.CopyFromScreen(area.Location, Point.Empty, area.Size);
-            if (Clear(target, area)) return image;
+                graphics.CopyFromScreen(area.Left, area.Top + region.Top, 0, region.Top, region.Size);
+            if (Clear(target, area) && GetDpiForWindow(target.Handle) == dpi) return image;
         }
         catch (System.ComponentModel.Win32Exception) { }
         image.Dispose();

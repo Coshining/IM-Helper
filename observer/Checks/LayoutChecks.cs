@@ -23,6 +23,11 @@ internal static class LayoutChecks
             panel.Display(Rectangle.Empty, 96, "");
             StateChecks.Require(!panel.Visible && Desktop.GetForegroundWindow() == before, "no_focus");
         }
-        Audit.Write("layout checks=5 passed");
+        foreach (int dpi in new[] { 96, 120, 144, 192 })
+        {
+            var visible = Desktop.ReadableArea(new Size(600 * dpi / 96, 641 * dpi / 96), dpi);
+            StateChecks.Require(!visible.Contains(50, 530 * dpi / 96) && visible.Contains(50, 40 * dpi / 96), "exclude_input");
+        }
+        Audit.Write("layout checks=5 input_scales=4 passed");
     }
 }
