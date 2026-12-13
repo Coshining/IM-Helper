@@ -53,6 +53,9 @@ namespace Quick
             var next = contacts.SelectedItem as Conversation;
             if (next == null || next == current) return;
             revision++;
+#if QUICK_VISION
+            if (current != null) StopVision();
+#endif
 #if QUICK_ATTACH
             if (current != null) global::QuickAttach.Detach(this);
 #endif
@@ -64,6 +67,64 @@ namespace Quick
             Render();
             Notify("历史仅保存在内存中，退出后清除。");
         }
+
+#if QUICK_VISION
+        private Conversation visionContact;
+        private string candidate;
+        private Button review;
+
+        private void StopVision()
+        {
+            visionContact = null;
+            candidate = null;
+            review.Visible = false;
+            global::QuickVision.Stop(this);
+        }
+
+        private void OfferCandidate(string text)
+        {
+            if (IsDisposed || Disposing || visionContact == null || current != visionContact ||
+                String.IsNullOrWhiteSpace(text)) return;
+            if (text.Length > incoming.MaxLength) { Notify("识别候选过长，请手动核对并粘贴。"); return; }
+            candidate = text;
+            review.Visible = true;
+            Notify("识别候选待核对，未确认方向和时间。");
+        }
+
+        private void ReviewCandidate()
+        {
+            if (candidate == null || current != visionContact) return;
+            var target = current;
+            int version = revision;
+            string snapshot = candidate;
+            bool occupied = incoming.TextLength > 0 || replies[0].TextLength > 0 || replies[1].TextLength > 0;
+            using (var dialog = Dialog("核对识别候选 · " + target.Name, 324))
+            {
+                var prompt = new Label { Left = 14, Top = 12, Width = 322, Height = 50,
+                    Text = occupied ? "已有来信或草稿，不会覆盖。请先处理现有内容。" :
+                        "请核对联系人、收发方向和文字。候选不一定是最新消息。" };
+                var preview = new TextBox { Left = 14, Top = 66, Width = 322, Height = 192,
+                    Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Text = snapshot };
+                var dismiss = new Button { Text = "忽略", Left = 14, Top = 274, Width = 80, Height = 32,
+                    DialogResult = DialogResult.Ignore };
+                var accept = new Button { Text = "确认是来信并填入", Left = 160, Top = 274, Width = 176,
+                    Height = 32, Enabled = !occupied, DialogResult = DialogResult.OK };
+                Style(dismiss, false);
+                Style(accept, true);
+                dialog.Controls.AddRange(new Control[] { prompt, preview, dismiss, accept });
+                var result = dialog.ShowDialog(this);
+                if (target != current || target != visionContact || snapshot != candidate || revision != version)
+                { Notify("候选或会话已变化，未填入。请重新核对。"); return; }
+                if (result == DialogResult.Ignore || (result == DialogResult.OK && !occupied))
+                {
+                    candidate = null;
+                    review.Visible = false;
+                    if (result == DialogResult.OK) Receive(snapshot);
+                    else Notify("已忽略本次候选。");
+                }
+            }
+        }
+#endif
 
         private void Regenerate()
         {

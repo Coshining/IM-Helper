@@ -45,6 +45,22 @@ try {
             $sources += $module
         }
         $features = @('QUICK_AI','QUICK_ATTACH','QUICK_INTAKE','QUICK_READ')
+        $vision = Join-Path $scripts 'quick-vision'
+        if ((Test-Path -LiteralPath (Join-Path $vision 'QuickVision.cs') -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $vision 'QuickVisionReader.cs') -PathType Leaf)) {
+            $uv = (Get-Command uv.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+            $paths = [IO.Path]::ChangeExtension($candidate, 'QuickPaths.cs')
+            $constants = @(
+                'internal static class QuickPaths {'
+                ('    internal const string Root = @"' + [IO.Path]::GetFullPath($root).Replace('"','""') + '";')
+                ('    internal const string Uv = @"' + $uv.Replace('"','""') + '";')
+                '}'
+            )
+            [IO.File]::WriteAllLines($paths, [string[]]$constants, [Text.Encoding]::UTF8)
+            $sources += $paths
+            $sources += @(Get-ChildItem -LiteralPath $vision -File -Filter '*.cs' | ForEach-Object FullName)
+            $features += 'QUICK_VISION'
+        }
         $wpf = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/WPF'
         foreach ($ref in 'UIAutomationClient','UIAutomationTypes','WindowsBase') {
             $options += "/r:$wpf/$ref.dll"

@@ -71,7 +71,16 @@ namespace Quick
 #if QUICK_INTAKE
             var intake = global::QuickIntake.Create(this, text => Receive(text), note => Notify(note));
             intake.Text = "快捷取信";
-            Integration(intake, 18, 216, 144);
+            Integration(intake, 18, 216, 130);
+#endif
+#if QUICK_VISION
+            var vision = global::QuickVision.Create(this, text => OfferCandidate(text), note => Notify(note));
+            vision.Text = "本机识别";
+            vision.Click += delegate { visionContact = current; };
+            Integration(vision, 155, 216, 139);
+            review = Command("核对识别候选", 18, 624, 350, ReviewCandidate);
+            review.Visible = false;
+            FormClosing += delegate { StopVision(); };
 #endif
             Command("清空", 301, 216, 67, () => incoming.Clear());
             reminder = Caption("", 18, 250, 350, 30);
