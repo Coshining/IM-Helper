@@ -47,9 +47,16 @@ namespace IMHelper.Context
         public override string ToString() { return Reason + "\r\n" + string.Join("\r\n", Hits.Select(hit => hit.ToString())); }
     }
 
+    [Serializable]
+    internal sealed class LibraryGrant
+    {
+        internal string Name;
+    }
+
     internal sealed class Knowledge
     {
         readonly Store<List<Publication>> store;
+        readonly Store<LibraryGrant> grant;
         readonly string contact;
         readonly Func<DateTime> now;
 
@@ -57,7 +64,17 @@ namespace IMHelper.Context
         {
             store = new Store<List<Publication>>(root, account);
             this.contact = Input.Required(contact, 256);
+            grant = new Store<LibraryGrant>(root, Input.Hash(account.Length + ":" + account + contact));
             now = clock ?? (() => DateTime.UtcNow);
+        }
+
+        internal string Bound() { return grant.Read(item => item.Name); }
+
+        internal void Bind(string library)
+        {
+            if (library != null && !List().Any(item => item.Library == library && !item.Disabled && item.Until > now().Ticks))
+                throw new ContextError("该库尚无有效发布版本。");
+            grant.Update(item => item.Name = library);
         }
 
         internal Publication[] List()

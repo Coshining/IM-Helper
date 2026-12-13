@@ -1,0 +1,47 @@
+#if IMHELPER_APP
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using IMHelper.App;
+using IMHelper.Replies;
+
+namespace IMHelper.Context
+{
+    public static partial class Checks
+    {
+        static void Desktop(string root, string project)
+        {
+            using (var stop = new CancellationTokenSource())
+            {
+                var scope = new DesktopScope("demo", "store", false, false, stop.Token);
+                var turn = new DesktopTurn(scope, IntPtr.Zero, 1, null, stop.Token, false) {
+                    Identity = new VerifiedIdentity("mock", "demo", "store", false, "", 1, 1, 1, stop.Token, () => true) };
+                var source = new ContextBridge(root);
+                var knowledge = new Knowledge(root, scope.Account, ContextBridge.Contact(scope));
+                var strategies = new Strategies(root, scope.Account, ContextBridge.Contact(scope));
+                var context = new ReplyContext { Messages = new[] { new ReplyMessage(true, "周六开门吗？") } };
+                knowledge.Publish(knowledge.Draft("政策", "门店", "测试员", Documents.Answer("周六开门吗", "九点"), DateTime.UtcNow.AddHours(1), false));
+                source.Supply(turn, context);
+                Require(context.Evidence == null && context.Skill == null, "not-bound");
+                knowledge.Bind("政策");
+                var general = Packages.Import(Path.Combine(project, "skills", "general-reply"));
+                strategies.Install(general); strategies.Select(general.Digest);
+                source.Supply(turn, context);
+                Require(context.Evidence.Single().Name == "门店" && context.Skill == general.Body && source.Current(turn), "supplied");
+                using (var page = new LibraryPage(scope, knowledge)) Require(page.Controls.Count > 4, "library-page");
+                using (var page = new SkillPage(scope, strategies)) Require(page.Controls.Count > 4, "skill-page");
+                using (var page = new DifyPage(scope, new Dify(root, scope.Account, scope.Contact, () => new Mock())))
+                    Require(page.Controls.Count > 4, "dify-page");
+                strategies.Select("");
+                Require(!source.Current(turn), "disabled-skill");
+                strategies.Rollback();
+                knowledge.Revoke(knowledge.List().Single().Stamp, true);
+                Require(!source.Current(turn), "deleted-source");
+                Reject(() => source.Supply(turn, context));
+                stop.Cancel(); Require(!source.Current(turn), "cancelled");
+            }
+        }
+    }
+}
+#endif

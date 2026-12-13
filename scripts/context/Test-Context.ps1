@@ -1,4 +1,4 @@
-param([switch]$BuildOnly)
+param([switch]$BuildOnly, [switch]$Desktop)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $logs = Join-Path $root 'logs/context'
@@ -18,6 +18,16 @@ try {
     $sources = @(Get-ChildItem 'observer/Context' -Recurse -Filter '*.cs' -File | ForEach-Object FullName)
     if (!$BuildOnly) { $sources += @(Get-ChildItem $PSScriptRoot -Filter '*.cs' -File | ForEach-Object FullName) }
     $out = Join-Path $logs "check-$id.dll"
+    if ($Desktop) {
+        $framework = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319"
+        $refs += @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { "/r:$framework/WPF/$_.dll" }
+        $refs += '/define:IMHELPER_APP'
+        $rsp = Join-Path $logs "$id.rsp"
+        $paths = @(Get-ChildItem 'observer' -Filter '*.cs' -File -Recurse | ForEach-Object { '"' + $_.FullName + '"' })
+        if (!$BuildOnly) { $paths += @(Get-ChildItem $PSScriptRoot -Filter '*.cs' -File | ForEach-Object { '"' + $_.FullName + '"' }) }
+        [IO.File]::WriteAllLines($rsp,[string[]]$paths,[Text.Encoding]::UTF8)
+        $sources = @("@$rsp")
+    }
     & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:library /platform:x64 /codepage:65001 /langversion:5 /warnaserror "/out:$out" @refs @sources
     if ($LASTEXITCODE) { throw 'Compilation failed' }
     Write-State 'built'
@@ -31,5 +41,6 @@ try {
     throw
 } finally {
     if ($out -and (Test-Path -LiteralPath $out)) { Remove-Item -LiteralPath $out }
+    if ($rsp -and (Test-Path -LiteralPath $rsp)) { Remove-Item -LiteralPath $rsp }
     Pop-Location
 }

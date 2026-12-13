@@ -20,6 +20,10 @@ namespace IMHelper.Context
             yield return "T09-Dify-mock";
             Skills(root, project);
             yield return "T12-skills";
+#if IMHELPER_APP
+            Desktop(root, project);
+            yield return "T09-T12-desktop";
+#endif
         }
 
         static void Require(bool valid, string code)
