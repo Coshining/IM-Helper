@@ -16,6 +16,7 @@ internal sealed class Host : ApplicationContext
     private readonly Demo demo;
     private DateTime refresh;
     private volatile bool locked;
+    private bool disposed;
 
     internal Host(string mode, EventWaitHandle stop)
     {
@@ -90,8 +91,9 @@ internal sealed class Host : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !disposed)
         {
+            disposed = true;
             SystemEvents.SessionSwitch -= SessionChanged;
             timer.Dispose();
             foreach (var watch in watches.Values) watch.Dispose();

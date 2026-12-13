@@ -104,10 +104,8 @@ internal sealed class Watch : IDisposable
     {
         Interrupt();
         panel.Dispose();
-        if (pending == null || pending.IsCompleted)
-        {
-            if (reader != null) reader.Dispose();
-        }
-        else pending.ContinueWith(done => { if (reader != null) reader.Dispose(); });
+        if (pending != null && !pending.IsCompleted)
+            Task.WaitAny(new Task[] { pending }, 3000);
+        if (reader != null) reader.Dispose();
     }
 }

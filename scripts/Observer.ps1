@@ -20,6 +20,13 @@ function Write-State([string]$Message) {
     Write-Output $entry
 }
 
+function Get-ReaderCount {
+    $readers = @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object {
+        $_.CommandLine -like '*plugins\weixin\reader.py*'
+    })
+    return $readers.Count
+}
+
 function Build-Observer {
     $framework = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
     $refs = @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object {
@@ -34,16 +41,16 @@ Push-Location $root
 try {
     Write-State 'request'
     $running = @(Get-Process -Name Observer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
-    if ($Action -eq 'Status') { Write-State "running=$($running.Count)"; return }
+    if ($Action -eq 'Status') { Write-State "running=$($running.Count) readers=$(Get-ReaderCount)"; return }
     if ($Action -eq 'Stop') {
         if ($running.Count) {
             $signal = [Threading.EventWaitHandle]::OpenExisting('Local\IMHelper.ReadOnly.Stop')
             try { [void]$signal.Set() } finally { $signal.Dispose() }
             foreach ($app in $running) {
-                if (-not $app.WaitForExit(8000)) { throw 'Stop timed out' }
+                if (-not $app.WaitForExit(15000)) { throw 'Stop timed out' }
             }
         }
-        Write-State 'stopped'
+        Write-State "stopped readers=$(Get-ReaderCount)"
         return
     }
     if ($running.Count) { throw 'Stop the current observer first' }
