@@ -55,10 +55,17 @@ internal static class VisionChecks
 
     internal static void Sample()
     {
-        var target = new Weixin().Discover().SingleOrDefault(item => item.IsAssistant);
-        if (target == null || !Desktop.Clear(target, Desktop.Bounds(target.Handle)))
+        var matches = new Weixin().Discover().Where(item => item.IsAssistant).ToArray();
+        if (matches.Length != 1)
         {
-            Audit.Write("sample skipped: controlled window unavailable");
+            Audit.Write("sample skipped: controlled window count=" + matches.Length);
+            return;
+        }
+        var target = matches[0];
+        var area = Desktop.Bounds(target.Handle);
+        if (!Desktop.Clear(target, area))
+        {
+            Audit.Write("sample skipped: " + (area.IsEmpty ? "hidden" : "obstructed or outside screen"));
             return;
         }
         var timeline = new Timeline();

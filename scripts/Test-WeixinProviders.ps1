@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('Prepare','Vision','Selectors','Replay','Models')][string]$Mode = 'Vision',
+    [ValidateSet('Prepare','Vision','Selectors','Replay','Models','Runtime')][string]$Mode = 'Vision',
     [string]$GitDir,
     [string]$UvDir
 )
@@ -43,6 +43,16 @@ try {
     $gitExe = if ($GitDir) { Join-Path $GitDir 'git.exe' } else { 'git.exe' }
     $uvExe = if ($UvDir) { Join-Path $UvDir 'uv.exe' } else { 'uv.exe' }
     Confirm-Source 'xiaoli' 'https://github.com/wens6515/weixin-wechat-wxauto-ocr-xiaoli.git' '4d84abcd245210017e90a0c26c9d4a77a878651c'
+    if ($Mode -eq 'Runtime') {
+        $modelDir = '.venv/Lib/site-packages/rapidocr/models'
+        foreach ($model in @('ch_PP-OCRv5_det_mobile','ch_PP-OCRv5_rec_mobile','ch_ppocr_mobile_v2.0_cls_mobile')) {
+            if (-not (Test-Path -LiteralPath "$modelDir/$model.onnx" -PathType Leaf)) {
+                throw 'Missing local model; run Prepare and Models first'
+            }
+        }
+        Write-Check 'ready'
+        exit 0
+    }
     Confirm-Source 'pywechat' 'https://github.com/Hello-Mr-Crab/pywechat.git' '57f480794ee857302346c55dc49235145b9c2b05'
     if ($Mode -eq 'Prepare') {
         if (-not (Test-Path -LiteralPath '.venv/Scripts/python.exe')) {

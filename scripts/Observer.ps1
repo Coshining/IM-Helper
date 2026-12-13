@@ -60,7 +60,8 @@ try {
     Build-Observer
     if ($Action -in 'Test','Sample','Start') {
         $env:IMHELPER_UV = (Get-Command uv.exe).Source
-        & powershell.exe -NoProfile -NonInteractive -File scripts/Test-WeixinProviders.ps1 -Mode Vision
+        $check = if ($Action -eq 'Test') { 'Vision' } else { 'Runtime' }
+        & powershell.exe -NoProfile -NonInteractive -File scripts/Test-WeixinProviders.ps1 -Mode $check
         if ($LASTEXITCODE) { throw 'Provider check failed' }
     }
     $argument = if ($Action -eq 'Start') { $Mode } else { $Action }
