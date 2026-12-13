@@ -8,8 +8,12 @@ $build = New-Item -ItemType Directory -Path (Join-Path $root ".codex/learning/$r
 $exe = Join-Path $build.FullName 'LearningChecks.exe'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $refs = @('System.Security','System.Runtime.Serialization','System.Net.Http','System.Xml.Linq','System.Windows.Forms','System.Drawing') | ForEach-Object { "/r:$_.dll" }
-$files = @(Get-ChildItem -Path (Join-Path $root 'observer/Learning'),$PSScriptRoot -Recurse -File -Filter '*.cs').FullName
+$module = @(Get-ChildItem -Path (Join-Path $root 'observer/Learning') -Recurse -File -Filter '*.cs').FullName
+$files = @($module) + @(Get-ChildItem -Path $PSScriptRoot -Recurse -File -Filter '*.cs').FullName
 "$(Get-Date -Format o) $run PS $($PSVersionTable.PSVersion) offline mock only" | Add-Content $log
+& $compiler /nologo /langversion:5 /codepage:65001 /warnaserror /target:library "/out:$($build.FullName)/Learning.dll" @refs @module | Tee-Object -Variable result
+$result | Add-Content $log
+if ($LASTEXITCODE) { throw 'Production build failed' }
 & $compiler /nologo /langversion:5 /codepage:65001 /warnaserror /platform:x64 "/out:$exe" @refs @files | Tee-Object -Variable result
 $result | Add-Content $log
 if ($LASTEXITCODE) { throw 'Learning compile failed' }

@@ -14,7 +14,10 @@ namespace IMHelper.Learning
     internal sealed class ImportRules
     {
         internal const string Columns = "contact,speaker,mine,time,type,text,id";
-        internal string Account, Self, Only, Mapping = Columns;
+        internal string Account { get; set; }
+        internal string Self { get; set; }
+        internal string Only { get; set; }
+        internal string Mapping = Columns;
         internal string[] Excluded = new string[0], Names = new string[0];
         internal DateTimeOffset Start = DateTimeOffset.MinValue, End = DateTimeOffset.MaxValue;
 
