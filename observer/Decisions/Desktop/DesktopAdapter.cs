@@ -33,6 +33,7 @@ namespace IMHelper.App
         private Func<bool> recheck;
         private CancellationTokenSource active;
         private long sequence;
+        private long lastSourcePosition;
         private bool submitting;
         private System.Windows.Forms.Timer timer;
         private NotifyIcon notification;
@@ -156,10 +157,13 @@ namespace IMHelper.App
                     return;
                 }
                 if (turn == current) { recheck = verify; if (status != null) publish = status; return; }
+                long position = turn.Scope.Synthetic ? 0 : turn.Identity.SourcePosition;
+                if (position > 0 && position <= lastSourcePosition) return;
                 Open(turn.Scope);
                 Cancel();
                 var data = scope.Synthetic ? Synthetic(turn) : Inspect(turn);
                 if (Validate(turn, data) != null) { Pause(); return; }
+                if (position > 0) lastSourcePosition = position;
                 if (turn.Baseline && data.Round.Origin == Origin.Live) data.Round.Origin = Origin.Baseline;
                 current = turn; context = data; recheck = verify; publish = status;
                 active = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop, turn.Stop,
