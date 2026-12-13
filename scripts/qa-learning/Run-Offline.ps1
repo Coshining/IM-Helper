@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
-$revision = 'ac18c103370ef8d9cc4b9d33ecd45d436c22a86f'
+$revision = '914aeec63e6f3e385df7d23881adb2a5e9ead5d5'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $run = Join-Path $PSScriptRoot ('logs/' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $run
@@ -29,7 +29,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($archive, $run)
     $files = foreach ($name in 'Cloud/Assessment','Cloud/Bailian','Cloud/Cleanup','Cloud/CleanupRequests',
-        'Cloud/Journal','Cloud/Workflow','Data/HistoryImport','Data/Samples') {
+        'Cloud/Journal','Cloud/Workflow','Data/HistoryImport','Data/Ownership','Data/Samples') {
         $path = "$base/$name.cs"
         $file = Join-Path $run $path
         $blob = git -C $root rev-parse --verify "${revision}:$path"
