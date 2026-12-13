@@ -71,6 +71,8 @@ namespace IMHelper.App
             foreach (var adapter in sessions.Values) adapter.Pause();
             foreach (var engine in accounts.Values) engine.Dispose();
             sessions.Clear(); accounts.Clear();
+            var consent = modules.Replies as IManagedReplyConsent;
+            if (consent != null) consent.RevokeManaged();
         }
     }
 }

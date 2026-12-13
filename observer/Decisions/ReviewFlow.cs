@@ -5,6 +5,28 @@ namespace IMHelper.Decisions
 {
     public sealed partial class DecisionEngine
     {
+        public bool CanGenerate(Stamp target)
+        {
+            return Run(() =>
+            {
+                Session session = Current(target);
+                return session != null && session.State == Stage.Drafting && session.Eligible && !session.Personal &&
+                    session.End > now && !Limited(session) && session.Record.Unsettled == null &&
+                    Policy.Review(session.Turn, null, target.Group, now, forbidden).Level == Risk.Routine;
+            });
+        }
+
+        public bool RequireReview(Stamp target, string reason)
+        {
+            return Run(() =>
+            {
+                Session session = Current(target);
+                if (session == null || !session.Eligible || session.Record.Unsettled != null) return false;
+                Freeze(session, reason);
+                return true;
+            });
+        }
+
         public bool Enable(Stamp target, Grant grant)
         {
             return Run(() =>

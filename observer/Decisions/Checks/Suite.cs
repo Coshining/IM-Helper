@@ -20,6 +20,7 @@ namespace IMHelper.Decisions.Checks
             Reviews(directory);
             Submissions(directory);
             DesktopCases(directory);
+            ManagedCases(directory);
             string replay = Replay(directory, rounds);
             return replay + " assertions=" + assertions;
         }

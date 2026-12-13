@@ -42,8 +42,15 @@ namespace IMHelper.App
                 var target = context.Target;
                 if (action == DesktopAction.Manage)
                 {
+                    if (!scope.Synthetic)
+                    {
+                        var consent = modules.Replies as IManagedReplyConsent;
+                        if (consent == null || !(modules.Replies is IManagedReplies) ||
+                            !await consent.AuthorizeManagedAsync(turn, Form.ActiveForm) || !Live(turn) ||
+                            !consent.IsManagedCurrent(turn)) return "未获托管生成授权，保留本人处理";
+                    }
                     var now = clock.UtcNow;
-                    var grant = new Grant { Allowed = Topic.Greeting | Topic.Thanks, ExplicitSelection = true,
+                    var grant = new Grant { Allowed = Topic.Greeting | Topic.Thanks | Topic.Faq, ExplicitSelection = true,
                         GroupVisibilityAccepted = !target.Group || scope.Synthetic,
                         CanDetectIntervention = context.DetectsIntervention, ContinuousObservation = context.Continuous,
                         WindowStartUtc = now, WindowEndUtc = now.AddMinutes(30) };
@@ -54,7 +61,7 @@ namespace IMHelper.App
                     }
                     if (!Live(turn) || !engine.Enable(target, grant)) return "不能开启，请核对授权、待办及现有托管";
                     RefreshCounts();
-                    return "已托管 30 分钟，仅限新问候与致谢，发出前 5 秒可接管";
+                    return "已托管 30 分钟，仅限新问候、致谢和已核实问答，发出前 5 秒可接管";
                 }
                 if (action == DesktopAction.Defer || action == DesktopAction.Reject)
                 {
@@ -98,6 +105,11 @@ namespace IMHelper.App
                 if (!Live(turn)) { Invalidate(turn); return; }
                 var state = engine.Read(scope.Contact);
                 if (state == null || state.Status != Stage.Countdown || !state.Target.Matches(context.Target)) return;
+                if (!scope.Synthetic && !Authorized(turn, context))
+                {
+                    HandOff(turn, "托管授权或原始依据失效");
+                    return;
+                }
                 if (state.DueUtc > clock.UtcNow)
                 {
                     if (publish != null) publish(String.Format("{0} 秒后回复 {1}：{2}（接管可取消）",
@@ -143,6 +155,7 @@ namespace IMHelper.App
                 using (var lease = modules.Gate.TryEnter(priority, stop, managed))
                 {
                     if (lease == null || !lease.Valid || !Live(turn)) return "等待安全桌面";
+                    if (managed && !Authorized(turn, context)) { HandOff(turn, "授权已撤销"); return "授权已撤销"; }
                     var connector = driver.Prepare(turn, state.Intent, state.Preview, stop);
                     var fresh = Inspect(turn);
                     if (!lease.Valid || !Live(turn) || Validate(turn, fresh) != null || fresh.HostCheck == null ||
@@ -153,7 +166,7 @@ namespace IMHelper.App
                     }
                     var operation = engine.TryBegin(state.Target, state.Intent, fresh.HostCheck, connector);
                     if (operation == null) { Invalidate(turn); return "复验未通过，禁止提交"; }
-                    if (!lease.Valid || !Live(turn)) return "目标变化，需本人核查，禁止重试";
+                    if (!lease.Valid || !Live(turn) || (managed && !Authorized(turn, context))) return "目标变化，需本人核查，禁止重试";
                     using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop))
                     {
                         var limit = Task.Delay(TimeSpan.FromSeconds(10), timeout.Token);

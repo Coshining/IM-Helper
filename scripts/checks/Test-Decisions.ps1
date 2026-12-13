@@ -24,6 +24,7 @@ try {
     $gate = Join-Path $root 'observer/App/DesktopGate.cs'
     $replies = @(Get-ChildItem -LiteralPath (Join-Path $root 'observer/Replies') -File -Filter 'Reply*.cs' | ForEach-Object FullName)
     $replies += Join-Path $root 'observer/Replies/CloudReplyService.cs'
+    $replies += Join-Path $root 'observer/Replies/Managed/IManagedReplies.cs'
     & $csc @options '/define:DECISION_CHECKS,IMHELPER_APP' '/r:System.Net.Http.dll' "/out:$checks" @src $ports $timeline $gate @replies
     if ($LASTEXITCODE) { throw 'Check build failed' }
     $suite = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($checks)).GetType('IMHelper.Decisions.Checks.Suite', $true)

@@ -162,6 +162,8 @@ namespace IMHelper.App
                 RefreshCounts();
                 if (!observed || Managed == 0 || turn.Baseline || data.Round.Origin != Origin.Live) return;
                 if (scope.Group && data.Round.Mention != Mention.DirectVerified) return;
+                if (!engine.CanGenerate(data.Target)) return;
+                if (!scope.Synthetic) { GenerateManaged(turn, data); return; }
                 if (data.Round.Topic != Classify(data.Round.WholeRound) || data.Round.Topic == Topic.None) return;
                 string text = data.Round.Topic == Topic.Thanks ? "不客气！" : "你好！";
                 engine.Present(data.Target, new Draft { Body = text, Complete = true, Semantic = Risk.Routine,
