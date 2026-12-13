@@ -137,11 +137,36 @@ internal static partial class PrivacyChecks
         Check(Throws<System.Security.Cryptography.CryptographicException>(() => Open("identity", registry, revoker)), "swappedLedger");
     }
 
+    static void FileContention()
+    {
+        var directory = Path.Combine(Root, "contention");
+        var job = new Obligation(new CleanupDraft(Direct), now);
+        var path = Path.Combine(directory, Direct.ScopeKey() + ".privacy");
+        using (var store = new Ledger(directory))
+        {
+            store.Save(job);
+            using (var held = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var release = new Thread(() => {
+                    SpinWait.SpinUntil(() => File.Exists(path + ".pending"), 2000);
+                    Thread.Sleep(60);
+                    held.Dispose();
+                }) { IsBackground = true };
+                release.Start();
+                job.Revocation = CleanupState.Failed;
+                try { store.Save(job); }
+                finally { release.Join(); }
+            }
+            Check(store.Load().Single().Revocation == CleanupState.Failed && !File.Exists(path + ".pending"), "shortFileLock");
+        }
+    }
+
     static int Main()
     {
         try
         {
             Identity();
+            FileContention();
             Recovery();
             Faults();
             Check(!File.ReadAllText(Path.Combine(Logs, "privacy.log")).Contains(Marker), "redacted");
@@ -150,7 +175,7 @@ internal static partial class PrivacyChecks
         }
         catch (Exception error)
         {
-            Console.WriteLine("FAIL after=" + count + " code=" + error.GetType().Name);
+            Console.WriteLine("FAIL after=" + count + " code=" + error.GetType().Name + " hr=" + error.HResult.ToString("X8"));
             return 1;
         }
     }

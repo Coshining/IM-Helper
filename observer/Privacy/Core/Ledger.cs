@@ -33,7 +33,7 @@ namespace IMHelper.Privacy
                 {
                     var last = Read(path, next.Target.ScopeKey());
                     if (last.Id != next.Id || last.ConfirmedUtc != next.ConfirmedUtc) throw new InvalidDataException();
-                    File.Replace(pending, path, null);
+                    Replace(pending, path);
                 }
                 else File.Move(pending, path);
             }
@@ -78,8 +78,22 @@ namespace IMHelper.Privacy
                 output.Write(encrypted, 0, encrypted.Length);
                 output.Flush(true);
             }
-            if (File.Exists(path)) File.Replace(pending, path, null);
+            if (File.Exists(path)) Replace(pending, path);
             else File.Move(pending, path);
+        }
+
+        private static void Replace(string pending, string path)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try { File.Replace(pending, path, null); return; }
+                catch (IOException error)
+                {
+                    int code = error.HResult & 65535;
+                    if (attempt >= 5 || (code != 32 && code != 1175)) throw;
+                    System.Threading.Thread.Sleep(10 << attempt);
+                }
+            }
         }
 
         public void Dispose() { owner.Dispose(); }
