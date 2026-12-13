@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 [CmdletBinding()]
-param()
+param([switch]$Desktop)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -24,6 +24,10 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using IMHelper.Replies;
+#if IMHELPER_APP
+using IMHelper.App;
+using System.Windows.Forms;
+#endif
 
 static class Checks
 {
@@ -205,6 +209,27 @@ static class Checks
         Check(!log.Contains(Key) && !log.Contains("DemoName") && !log.Contains("open weekends") && !log.Contains("pricing"), "log");
     }
 
+#if IMHELPER_APP
+    static void Desktop()
+    {
+        var store = new ReplyStore(Root, "desktop");
+        store.Configure(Settings(), Key);
+        var plan = new CloudReplyService(store, Mock).Preview(Context());
+        using (var dialog = new ReplyConsent(plan, CancellationToken.None)) {
+            Check(!dialog.Submit.Enabled && dialog.AcceptButton == null, "explicit");
+            dialog.Allow.Checked = true;
+            Check(dialog.Submit.Enabled && dialog.Request.Text == plan.Payload, "preview");
+        }
+        using (var stopped = new CancellationTokenSource()) {
+            stopped.Cancel();
+            using (var dialog = new ReplyConsent(plan, stopped.Token)) {
+                dialog.Allow.Checked = true;
+                Check(!dialog.Submit.Enabled, "stopped");
+            }
+        }
+    }
+#endif
+    [STAThread]
     public static int Main()
     {
         try {
@@ -212,6 +237,9 @@ static class Checks
             Preview();
             Parsing();
             Cloud().GetAwaiter().GetResult();
+#if IMHELPER_APP
+            Desktop();
+#endif
             Console.WriteLine("checks=" + count);
             return 0;
         } catch (Exception failure) {
@@ -227,6 +255,10 @@ try {
     $exe = Join-Path $bin 'Checks.exe'
     Set-Content -LiteralPath $runner -Encoding UTF8 -Value $checks
     $sources = @(Get-ChildItem (Join-Path $root 'observer/Replies') -Recurse -Filter '*.cs' -File | ForEach-Object FullName)
+    if ($Desktop) {
+        $sources += '/define:IMHELPER_APP'
+        $sources += @('App/Ports','App/DesktopGate','App/ConsoleWindow','Timeline','Audit') | ForEach-Object { Join-Path $root "observer/$_.cs" }
+    }
     & "$framework/csc.exe" /nologo /langversion:5 /codepage:65001 /warnaserror /platform:x64 "/out:$exe" $runner @sources
     if ($LASTEXITCODE) { throw 'Replies compilation failed' }
     Push-Location $root
