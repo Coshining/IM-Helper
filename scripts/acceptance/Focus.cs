@@ -19,6 +19,9 @@ internal static partial class Probe
     [DllImport("user32.dll")]
     private static extern IntPtr GetActiveWindow();
 
+    [DllImport("kernel32.dll")]
+    private static extern int GetCurrentThreadId();
+
     private static void Focus()
     {
         using (var bound = new SyntheticWindow())
@@ -27,7 +30,7 @@ internal static partial class Probe
         {
             bound.Show();
             var target = New("Target", bound.Handle, process.Id, Enum.Parse(ProductType("Kind"), "Chat"),
-                "synthetic", process.StartTime.ToUniversalTime().Ticks, 0);
+                "synthetic", process.StartTime.ToUniversalTime().Ticks, GetCurrentThreadId());
             int identityReads = 0;
             Func<bool> authorized = () => { identityReads++; return true; };
             var device = New("IMHelper.WeixinDevice.UiaChat", target, authorized, (Func<bool>)(() => true), null, null, null);

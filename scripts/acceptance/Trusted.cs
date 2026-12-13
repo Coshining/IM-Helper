@@ -16,7 +16,7 @@ internal static partial class Probe
     {
         private object reading;
         private const string Prefix = "IMHelper.WeixinDevice.";
-        private readonly object scope = New("DesktopScope", "qa-local", "alpha", false, false, Lifetime.Token, new IntPtr(99));
+        private readonly object scope = Scope("alpha", false);
         private readonly object observer;
         internal readonly object Driver;
 
@@ -30,7 +30,7 @@ internal static partial class Probe
             if (Get(Driver, "device") != null) throw new InvalidOperationException();
         }
 
-        internal object Receive(Scenario scenario, int round, string text)
+        internal object Receive(Scenario scenario, int round, string text, bool absolute = true)
         {
             var rows = Array.CreateInstance(ProductType(Prefix + "Message"), 1);
             rows.SetValue(New(Prefix + "Message", (long)round, "alpha", text,
@@ -42,22 +42,49 @@ internal static partial class Probe
             Set(reading, "InputId", "synthetic");
             Set(reading, "Rows", rows);
             Set(reading, "Received", scenario.UtcNow);
+            Set(reading, "AbsolutePositionVerified", absolute);
             foreach (var flag in new[] { "Continuous", "Unanswered", "WriteAllowed", "AutoAllowed" }) Set(reading, flag, true);
             var chat = Get(observer, "Current");
             var turn = New("DesktopTurn", scope, Get(chat, "Window"), Get(chat, "Generation"), Get(chat, "View"),
                 Lifetime.Token, Get(chat, "Baseline"));
             Set(turn, "Identity", Get(chat, "Identity"));
-            if (!(bool)Get(turn, "Verified") || Call(Driver, "Inspect", turn) == null) throw new InvalidOperationException();
+            object inspected = Call(Driver, "Inspect", turn);
+            if (!(bool)Get(turn, "Verified") || inspected == null) throw new InvalidOperationException();
+            long position = (long)Get(Get(turn, "Identity"), "SourcePosition");
+            var incoming = (Incoming)Get(inspected, "Round");
+            bool expectedBaseline = !absolute || round == 1;
+            Check("T07." + (absolute ? "trusted" : "unanchored") + "Position" + round,
+                position == (absolute ? round : 0) && (bool)Get(turn, "Baseline") == expectedBaseline &&
+                incoming.Origin == (expectedBaseline ? Origin.Baseline : Origin.Live) &&
+                (bool)Get(inspected, "Authorized") == absolute && (bool)Get(inspected, "W3") == absolute &&
+                (bool)Get(inspected, "W4") == absolute);
             Call(scenario.Actions, "Incoming", turn, (Func<bool>)(() => true), null);
             return turn;
         }
 
-        internal void Verify(Scenario scenario)
+        internal void Verify(Scenario scenario, bool absolute)
         {
+            if (!absolute)
+            {
+                Receive(scenario, 1, "你好", false);
+                var blocked = Receive(scenario, 2, "帮我留位，订金能退吧？", false);
+                var route = scenario.Route(scope);
+                foreach (var name in new[] { "Manage", "Approve", "Confirm" })
+                {
+                    var action = Enum.Parse(ProductType("DesktopAction"), name);
+                    string reason = (string)Call(scenario.Actions, "BlockReason", blocked, action);
+                    Check("T07.unanchoredDenied." + name, !String.IsNullOrWhiteSpace(reason));
+                }
+                Check("T07.unanchoredNoEngine", Get(route, "engine") == null && (int)Get(scenario.Actions, "Pending") == 0 &&
+                    (int)Get(scenario.Actions, "Managed") == 0);
+                Call(observer, "Dispose");
+                return;
+            }
             Receive(scenario, 1, "你好");
             var old = Receive(scenario, 2, "帮我留位，订金能退吧？");
             var adapter = scenario.Route(scope);
             var engine = (DecisionEngine)Get(adapter, "engine");
+            if (engine == null) { Check("T07.trustedEngine", false); Call(observer, "Dispose"); return; }
             Check("T07.trustedPending", engine.Inbox().Length == 1);
             var current = Receive(scenario, 3, "那价格还能再便宜一点吗？");
             var updated = engine.Inbox().Single(item => item.Trigger.Contains("便宜"));
@@ -70,12 +97,12 @@ internal static partial class Probe
         }
     }
 
-    private static void Trusted()
+    private static void Trusted(bool absolute)
     {
         var desktop = New("DesktopModules");
         var fixture = new Evidence();
         Set(desktop, "WriteDriver", fixture.Driver);
-        using (var scenario = new Scenario("trusted", desktop)) fixture.Verify(scenario);
+        using (var scenario = new Scenario(absolute ? "trusted" : "unanchored", desktop)) fixture.Verify(scenario, absolute);
     }
 
     private static void WindowGate()

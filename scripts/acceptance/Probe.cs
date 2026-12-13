@@ -90,6 +90,9 @@ internal static partial class Probe
         var profile = Get(connection.Target, "profile");
         foreach (string name in new[] { "Account", "Contact", "Round", "Direction", "Delivery", "NoIntervention" })
             Check("T15.calibration." + name, Get(profile, name) is Delegate);
+        if (profile.GetType().GetProperty("AssistantRole", Instance) != null)
+            foreach (string name in new[] { "AssistantRole", "DailyConsent", "DailyTarget", "DailyIdentity" })
+                Check("T15.calibration." + name, Get(profile, name) is Delegate);
     }
 
     private static void Privacy()
@@ -166,7 +169,8 @@ internal static partial class Probe
         Run("host", Host);
         Run("focus", Focus);
         Run("windowGate", WindowGate);
-        Run("trusted", Trusted);
+        Run("unanchored", () => Trusted(false));
+        Run("trusted", () => Trusted(true));
         Run("costs", Costs);
         Run("privacy", Privacy);
         Lifetime.Cancel();
