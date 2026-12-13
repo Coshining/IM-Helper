@@ -215,6 +215,16 @@ static class Checks
         var store = new ReplyStore(Root, "desktop");
         store.Configure(Settings(), Key);
         var plan = new CloudReplyService(store, Mock).Preview(Context());
+        using (var scopeStop = new CancellationTokenSource()) {
+            var scope = new DesktopScope("account-demo", "contact-demo", false, false, scopeStop.Token);
+            using (var page = new ReplySettingsPage(scope, store)) {
+                Check(page.LoadSaved() && page.ApiKey.Text == "" && page.ApiKey.UseSystemPasswordChar, "mask");
+                page.ApiKey.Text = Key;
+                Check(page.SaveSettings() && page.ApiKey.Text == "" && store.Settings.Model == "test-model", "save");
+                scopeStop.Cancel();
+                Check(!page.SaveSettings() && !page.LoadSaved(), "pause");
+            }
+        }
         using (var dialog = new ReplyConsent(plan, CancellationToken.None)) {
             Check(!dialog.Submit.Enabled && dialog.AcceptButton == null, "explicit");
             dialog.Allow.Checked = true;
