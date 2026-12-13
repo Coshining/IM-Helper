@@ -2,6 +2,8 @@ docs/
 discuss/
 logs/
 .codex/
+.venv/
+__pycache__/
 .env
 .env.*
 !.env.example
