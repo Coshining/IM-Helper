@@ -13,6 +13,12 @@ namespace IMHelper.Extensions
         private readonly List<string[]> entries = new List<string[]>();
         internal string[] Ids { get { return entries.Select(entry => entry[0]).Distinct().ToArray(); } }
 
+        internal static Catalog ForAccount(string account)
+        {
+            return new Catalog(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "IM-Helper", "Plugins"), account);
+        }
+
         internal Catalog(string directory, string account)
         {
             file = Path.Combine(directory, Package.Hash(Codec.Utf8.GetBytes(account)) + ".dat");

@@ -14,6 +14,7 @@ namespace IMHelper.App
         partial void RegisterPlugins()
         {
             Pages.Add("IM 插件", scope => new IMHelper.Extensions.PluginPanel(scope));
+            Observers.Add("第三方 IM · 只读", scope => new IMHelper.Extensions.SidebarObserver(scope));
         }
     }
 }
@@ -44,8 +45,7 @@ namespace IMHelper.Extensions
             this.scope = scope;
             if (!scope.Synthetic)
             {
-                var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IM-Helper", "Plugins");
-                catalog = new Catalog(folder, scope.Account);
+                catalog = Catalog.ForAccount(scope.Account);
                 RefreshList();
             }
             FlowDirection = FlowDirection.TopDown; WrapContents = false; AutoScroll = true;
@@ -154,10 +154,7 @@ namespace IMHelper.Extensions
             }
             if (scope.Synthetic || package.Permissions.Any(permission => permission != "read"))
                 throw new InvalidDataException("当前发布策略只允许只读包，禁止写入、截图、联网和打开会话");
-            string text = (package.IsProgram ? "将执行本机程序，进程隔离不是安全沙箱，程序可使用你的本机权限。" : "将使用 UIA 读取目标可见控件。") +
-                "\n请确认已核实来源、平台许可和此版本，只读观察目标应用所有匹配窗口。\n" + package.Target + " / " + package.Id + " v" +
-                package.Version + "\n" + package.Folder + "\n" + package.Digest + "\n" + (activate ? "登记该版本并持续观察至禁用或暂停？" : "仅试读一次？");
-            if (MessageBox.Show(this, text, "本机只读授权", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes ||
+            if (!SidebarObserver.Confirm(this, package, activate ? "登记该版本并持续观察至禁用或暂停？" : "仅试读一次？") ||
                 scope.Stop.IsCancellationRequested || IsDisposed) return;
             Audit.Write("plugin_approved actor=local policy=observe-v1 digest=" + package.Digest.Substring(0, 12) + " trial=" + !activate);
             trial.Enabled = false;
