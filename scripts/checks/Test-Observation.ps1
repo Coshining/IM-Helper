@@ -25,7 +25,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     foreach ($revision in @('f108a74','9af87e7')) {
         $zip = Join-Path $out "$revision.zip"
-        $paths = if ($revision -eq 'f108a74') { @('observer/Host.cs','observer/Windows/Sidebar.cs') } else { 'scripts/qa' }
+        $paths = if ($revision -eq 'f108a74') { @('observer/Host.cs','observer/Windows/Sidebar.cs','observer/Audit.cs') } else { 'scripts/qa' }
         & git -C $root archive --format=zip "--output=$zip" $revision -- $paths
         if ($LASTEXITCODE) { throw 'archive' }
         [IO.Compression.ZipFile]::ExtractToDirectory($zip,$out)
@@ -33,8 +33,9 @@ try {
     $common = @((Join-Path $root 'observer/Timeline.cs'), (Join-Path $out 'observer/Windows/Sidebar.cs'))
     $extra = Join-Path $root 'observer/Observation'
     if (Test-Path -LiteralPath $extra) { $common += @(Get-ChildItem $extra -Filter '*.cs' | ForEach-Object FullName) }
-    $native = @('Watch','Windows/Desktop','Windows/Weixin','Windows/Recognizer','Audit','Checks/PairCheck','Checks/Demo',
+    $native = @('Watch','Windows/Desktop','Windows/Weixin','Windows/Recognizer','Checks/PairCheck','Checks/Demo',
         'Checks/VisionChecks','Checks/StateChecks','Checks/ParallelChecks','Checks/LiveCheck') | ForEach-Object { Join-Path $root "observer/$_.cs" }
+    $native += Join-Path $out 'observer/Audit.cs'
     $hostPath = Join-Path $out 'observer/Host.cs'
     $refs = @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { "/r:$framework/WPF/$_.dll" }
     $lifetime = Join-Path $root 'observer/Checks/Replay/LifetimeCheck.cs'
