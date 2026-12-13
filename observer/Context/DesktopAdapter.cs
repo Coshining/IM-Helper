@@ -16,7 +16,7 @@ namespace IMHelper.App
         partial void RegisterKnowledge()
         {
             Pages.Add("知识库", scope => knowledgeBridge.Open(scope, root =>
-                new LibraryPage(scope, new Knowledge(root, scope.Account, ContextBridge.Contact(scope)))));
+                new LibraryPage(scope, knowledgeBridge.EditKnowledge(scope, InvalidateContext))));
             Pages.Add("外部检索", scope => knowledgeBridge.Open(scope, root =>
                 new DifyPage(scope, new Dify(root, scope.Account, ContextBridge.Contact(scope)))));
             ContextSources.Add(knowledgeBridge.Supply);
@@ -25,7 +25,7 @@ namespace IMHelper.App
         partial void RegisterSkill()
         {
             Pages.Add("对话策略", scope => knowledgeBridge.Open(scope, root =>
-                new SkillPage(scope, new Strategies(root, scope.Account, ContextBridge.Contact(scope)))));
+                new SkillPage(scope, knowledgeBridge.EditStrategies(scope, InvalidateContext))));
         }
 
         internal bool RecheckKnowledge(DesktopTurn turn) { return knowledgeBridge.Current(turn); }
@@ -55,6 +55,20 @@ namespace IMHelper.App
         internal static string Contact(DesktopScope scope)
         {
             return (scope.Group ? "group:" : "chat:") + Input.Required(scope.Contact);
+        }
+
+        internal Knowledge EditKnowledge(DesktopScope scope, Action<DesktopScope> invalidate)
+        {
+            var knowledge = new Knowledge(root, scope.Account, Contact(scope));
+            knowledge.Changed += () => invalidate(scope);
+            return knowledge;
+        }
+
+        internal Strategies EditStrategies(DesktopScope scope, Action<DesktopScope> invalidate)
+        {
+            var strategies = new Strategies(root, scope.Account, Contact(scope));
+            strategies.Changed += () => invalidate(scope);
+            return strategies;
         }
 
         internal Control Open(DesktopScope scope, Func<string, Control> page)

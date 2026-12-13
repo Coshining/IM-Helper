@@ -18,8 +18,14 @@ namespace IMHelper.Context
                 var turn = new DesktopTurn(scope, IntPtr.Zero, 1, null, stop.Token, false) {
                     Identity = new VerifiedIdentity("mock", "demo", "store", false, "", 1, 1, 1, stop.Token, () => true) };
                 var source = new ContextBridge(root);
-                var knowledge = new Knowledge(root, scope.Account, ContextBridge.Contact(scope));
-                var strategies = new Strategies(root, scope.Account, ContextBridge.Contact(scope));
+                var modules = new DesktopModules();
+                int notices = 0;
+                modules.ContextInvalidated += affected => {
+                    Require(affected == scope, "invalidation-scope");
+                    notices++;
+                };
+                var knowledge = source.EditKnowledge(scope, modules.InvalidateContext);
+                var strategies = source.EditStrategies(scope, modules.InvalidateContext);
                 var context = new ReplyContext { Messages = new[] { new ReplyMessage(true, "周六开门吗？") } };
                 knowledge.Publish(knowledge.Draft("政策", "门店", "测试员", Documents.Answer("周六开门吗", "九点"), DateTime.UtcNow.AddHours(1), false));
                 source.Supply(turn, context);
@@ -34,6 +40,7 @@ namespace IMHelper.Context
                 using (var page = new DifyPage(scope, new Dify(root, scope.Account, scope.Contact, () => new Mock())))
                     Require(page.Controls.Count > 4, "dify-page");
                 strategies.Select("");
+                Require(notices == 4, "desktop-skill-notice");
                 Require(!source.Current(turn), "disabled-skill");
                 strategies.Rollback();
                 Require(!source.Current(turn), "rollback-no-revival");
@@ -42,6 +49,7 @@ namespace IMHelper.Context
                 Require(!source.Current(turn), "rebind-no-revival");
                 source.Supply(turn, context);
                 knowledge.Revoke(knowledge.List().Single().Stamp, true);
+                Require(notices == 8, "desktop-document-notice");
                 Require(!source.Current(turn), "deleted-source");
                 Reject(() => source.Supply(turn, context));
                 stop.Cancel(); Require(!source.Current(turn), "cancelled");
