@@ -77,7 +77,7 @@ namespace IMHelper.WeixinDevice
             allowed.ExceptWith(excluded);
             pageAccess = scroll;
             rows.Clear(); Gap = null; Checked = default(DateTime);
-            discover = enabled && !scope.Synthetic && scope.Stop.CanBeCanceled && !scope.Stop.IsCancellationRequested;
+            discover = enabled && !WindowGrant.Restricted(scope) && !scope.Synthetic && scope.Stop.CanBeCanceled && !scope.Stop.IsCancellationRequested;
         }
 
         internal void Stop() { discover = false; Interlocked.Increment(ref generation); }

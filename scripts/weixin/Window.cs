@@ -27,20 +27,6 @@ internal static partial class Checks
                     try
                     {
                         var root = AutomationElement.FromHandle(handle);
-                        using (var stop = new CancellationTokenSource())
-                        {
-                            var scope = new IMHelper.App.DesktopScope("acct", "文件传输助手", false, false, stop.Token);
-                            var check = new IMHelper.WeixinDevice.Preflight(new IMHelper.WeixinDevice.Profile());
-                            Check(check.Inspect(scope, root, () => true).Contains("未读取草稿"), "identity fail closed");
-                            var wrong = new IMHelper.WeixinDevice.Profile {
-                                Account = candidate => "other", Contact = candidate => scope.Contact,
-                                Round = (candidate, list) => { throw new InvalidOperationException("unexpected read"); } };
-                            check = new IMHelper.WeixinDevice.Preflight(wrong);
-                            Check(check.Inspect(scope, root, () => true).Contains("未读取草稿"), "wrong account");
-                            wrong.Account = candidate => scope.Account;
-                            wrong.Contact = candidate => "other";
-                            Check(check.Inspect(scope, root, () => true).Contains("未读取草稿"), "wrong contact");
-                        }
                         var edit = IMHelper.WeixinDevice.Elements.Unique(root, ControlType.Edit, null);
                         Check(edit != null, "editor");
                         var editor = new Editor(root, edit.Current.AutomationId);

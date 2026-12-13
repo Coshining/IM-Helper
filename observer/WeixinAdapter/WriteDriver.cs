@@ -48,13 +48,15 @@ namespace IMHelper.WeixinDevice
         {
             if (session != null) session.Dispose();
             pending = null;
-            device = scope.Synthetic || scope.Stop.IsCancellationRequested ? null : connect(scope);
+            var connected = scope.Synthetic || scope.Stop.IsCancellationRequested ? null : connect(scope);
+            device = WindowGrant.Restricted(scope) ? null : connected;
             return session = new VerifiedChat(scope, () => device == null ? null : device.Read());
         }
 
         private bool Active(Ticket ticket)
         {
-            return pending == ticket && !ticket.Stop.IsCancellationRequested && !ticket.Turn.Stop.IsCancellationRequested &&
+            return !WindowGrant.Restricted(ticket.Turn.Scope) && pending == ticket &&
+                !ticket.Stop.IsCancellationRequested && !ticket.Turn.Stop.IsCancellationRequested &&
                 !ticket.Turn.Scope.Stop.IsCancellationRequested && !ticket.Turn.Identity.Revoked.IsCancellationRequested;
         }
 
@@ -97,7 +99,7 @@ namespace IMHelper.WeixinDevice
 
         public Verification Prepare(DesktopTurn turn, Guid intent, Preview preview, CancellationToken stop)
         {
-            if (session == null || pending != null || intent == Guid.Empty || !stop.CanBeCanceled ||
+            if (turn == null || WindowGrant.Restricted(turn.Scope) || session == null || pending != null || intent == Guid.Empty || !stop.CanBeCanceled ||
                 stop.IsCancellationRequested || preview == null || String.IsNullOrWhiteSpace(preview.Body) ||
                 preview.Body.Contains("\0") || preview.ExpiresUtc.Kind != DateTimeKind.Utc ||
                 preview.Review == null || preview.Review.Level == Risk.Block || !spent.Add(intent)) return null;

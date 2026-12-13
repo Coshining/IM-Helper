@@ -106,8 +106,10 @@ namespace IMHelper.WeixinDevice
 
         private bool Available()
         {
-            return authorized() && target != null && target.Handle == Desktop.GetForegroundWindow() &&
-                GetLastActivePopup(target.Handle) == target.Handle && Desktop.Clear(target, Desktop.Bounds(target.Handle));
+            return target != null && target.Handle != IntPtr.Zero && target.ThreadId > 0 &&
+                target.Handle == Desktop.GetForegroundWindow() && WindowLifetime.SameProcess(target) &&
+                GetLastActivePopup(target.Handle) == target.Handle && !Desktop.Bounds(target.Handle).IsEmpty &&
+                target.Handle == Desktop.GetForegroundWindow() && authorized() && target.Handle == Desktop.GetForegroundWindow();
         }
 
         private AutomationElement Root()

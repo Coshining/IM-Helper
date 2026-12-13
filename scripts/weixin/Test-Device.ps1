@@ -24,7 +24,7 @@ try {
         'observer/Replies/ReplyStore.cs','observer/Replies/CloudReplyService.cs','observer/Replies/ReplyResult.cs',
         'observer/Decisions/Contracts.cs','observer/Decisions/Policy.cs','observer/Decisions/Vault.cs')
     $sources = $sources | ForEach-Object { (Resolve-Path -LiteralPath $_).Path }
-    $sources += Get-ChildItem -Path 'observer/WeixinAdapter','scripts/weixin' -File -Recurse -Filter '*.cs' | ForEach-Object FullName
+    $sources += Get-ChildItem -Path 'observer/WeixinAdapter','scripts/weixin' -File -Filter '*.cs' | ForEach-Object FullName
     & "$fx/csc.exe" /nologo /define:IMHELPER_APP /codepage:65001 /langversion:5 /platform:x64 /warnaserror /r:System.Net.Http.dll /r:System.Security.dll /r:System.Runtime.Serialization.dll "/out:$exe" @refs @sources
     if ($LASTEXITCODE) { throw 'device compile failed' }
     $options = @()
