@@ -143,6 +143,7 @@ internal static partial class Probe
         Run("decisions", Decisions);
         Run("pane", Pane);
         Run("host", Host);
+        Run("costs", Costs);
         Lifetime.Cancel();
         Lifetime.Dispose();
         Console.WriteLine("INFO completed");
