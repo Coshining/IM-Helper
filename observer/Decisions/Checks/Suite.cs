@@ -21,6 +21,9 @@ namespace IMHelper.Decisions.Checks
             Submissions(directory);
             DesktopCases(directory);
             ManagedCases(directory);
+#if DECISION_PRIVACY_CHECKS
+            PrivacyCases(directory);
+#endif
             string replay = Replay(directory, rounds);
             return replay + " assertions=" + assertions;
         }
