@@ -44,9 +44,13 @@ namespace IMHelper.App
                     if (!scope.Synthetic)
                     {
                         var consent = modules.Replies as IManagedReplyConsent;
-                        if (consent == null || !(modules.Replies is IManagedReplies) ||
+                        if (consent == null || !(modules.Replies is IManagedReplyEvidence) || !(modules.Replies is IManagedReplies) ||
                             !await consent.AuthorizeManagedAsync(turn, Form.ActiveForm) || !Live(turn) ||
-                            !consent.IsManagedCurrent(turn)) return "未获托管生成授权，保留本人处理";
+                            !consent.IsManagedCurrent(turn))
+                        {
+                            RevokeGrant(turn);
+                            return "未获托管生成授权，保留本人处理";
+                        }
                     }
                     var now = clock.UtcNow;
                     var grant = new Grant { Allowed = Topic.Greeting | Topic.Thanks | Topic.Faq, ExplicitSelection = true,
@@ -55,10 +59,14 @@ namespace IMHelper.App
                         WindowStartUtc = now, WindowEndUtc = now.AddMinutes(30) };
                     if (target.Group && !scope.Synthetic)
                     {
-                        grant.GroupVisibilityAccepted = MessageBox.Show("仅响应真实直接提及的问候与致谢。回复对全群可见，托管 30 分钟。",
+                        grant.GroupVisibilityAccepted = MessageBox.Show("仅响应真实直接提及的问候、致谢和群内公开问答。回复对全群可见，托管 30 分钟。",
                             "托管 " + target.Chat, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
                     }
-                    if (!Live(turn) || !engine.Enable(target, grant)) return "不能开启，请核对授权、待办及现有托管";
+                    if (!Live(turn) || !engine.Enable(target, grant))
+                    {
+                        RevokeGrant(turn);
+                        return "不能开启，请核对授权、待办及现有托管";
+                    }
                     RefreshCounts();
                     return "已托管 30 分钟，仅限新问候、致谢和已核实问答，发出前 5 秒可接管";
                 }
@@ -111,7 +119,7 @@ namespace IMHelper.App
                 if (!Live(turn)) { Invalidate(turn); return; }
                 var state = engine.Read(scope.Contact);
                 if (state == null || state.Status != Stage.Countdown || !state.Target.Matches(context.Target)) return;
-                if (!scope.Synthetic && !Authorized(turn, context))
+                if (!scope.Synthetic && !Authorized(turn, context, state.Preview.Body))
                 {
                     HandOff(turn, "托管授权或原始依据失效");
                     return;
@@ -161,7 +169,7 @@ namespace IMHelper.App
                 using (var lease = modules.Gate.TryEnter(priority, stop, managed))
                 {
                     if (lease == null || !lease.Valid || !Live(turn)) return "等待安全桌面";
-                    if (managed && !Authorized(turn, context)) { HandOff(turn, "授权已撤销"); return "授权已撤销"; }
+                    if (managed && !Authorized(turn, context, state.Preview.Body)) { HandOff(turn, "授权已撤销"); return "授权已撤销"; }
                     var checkedState = engine.Read(state.Target.Chat);
                     if (checkedState == null || checkedState.Intent != state.Intent || !lease.Valid ||
                         stop.IsCancellationRequested || clock.UtcNow < checkedState.DueUtc ||
@@ -176,7 +184,7 @@ namespace IMHelper.App
                     }
                     var operation = engine.TryBegin(state.Target, state.Intent, fresh.HostCheck, connector);
                     if (operation == null) { Invalidate(turn); return "复验未通过，禁止提交"; }
-                    if (!lease.Valid || !Live(turn) || (managed && !Authorized(turn, context))) return "目标变化，需本人核查，禁止重试";
+                    if (!lease.Valid || !Live(turn) || (managed && !Authorized(turn, context, state.Preview.Body))) return "目标变化，需本人核查，禁止重试";
                     using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop))
                     {
                         var limit = Task.Delay(TimeSpan.FromSeconds(10), timeout.Token);

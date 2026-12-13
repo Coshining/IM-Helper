@@ -16,6 +16,7 @@ namespace IMHelper.App
         {
             var router = new DecisionRouter(this);
             DecisionsRouter = router;
+            ManagedRound = turn => turn == null ? null : router.For(turn.Scope).Prove(turn);
             Actions = router;
             Pages.Add("审批与托管", scope => new DecisionPanel(router.For(scope), scope));
         }
@@ -194,7 +195,8 @@ namespace IMHelper.App
                 Cancel();
                 var data = scope.Synthetic ? Synthetic(turn) : Inspect(turn);
                 if (Validate(turn, data) != null) { Pause(); return; }
-                data.Round = data.Round.Copy();
+                data = data.Copy();
+                data.Round = turn.Scope.Synthetic ? data.Round.Copy() : ClassifyRound(turn, data);
                 if (position > 0)
                 {
                     data.Round.SourcePosition = position;
@@ -223,9 +225,11 @@ namespace IMHelper.App
 
         private void RefreshCounts()
         {
+            int prior = Managed;
             Pending = Items().Length;
             var state = engine.Read(scope.Contact);
             Managed = state != null && state.ManagedUntilUtc > clock.UtcNow ? 1 : 0;
+            if (prior > 0 && Managed == 0) RevokeGrant(current);
         }
 
         internal Pending[] Items()
@@ -244,6 +248,7 @@ namespace IMHelper.App
         {
             if (current == null || current != turn) return;
             Cancel();
+            RevokeGrant(turn);
             engine.Interrupt(context.Target, Intervention.Switch);
             current = null; context = null; publish = null; recheck = null;
             Managed = 0;
@@ -251,6 +256,7 @@ namespace IMHelper.App
 
         public void Pause()
         {
+            RevokeGrant(current);
             if (timer != null) { timer.Dispose(); timer = null; }
             if (notification != null) { notification.Dispose(); notification = null; }
             if (engine != null)

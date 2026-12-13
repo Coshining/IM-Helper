@@ -10,7 +10,7 @@ namespace IMHelper.Decisions.Checks
 {
     public static partial class Suite
     {
-        private sealed class VirtualProvider : IWriteDriver, IDesktopReplies, IManagedReplies, IManagedReplyConsent
+        private sealed class VirtualProvider : IWriteDriver, IDesktopReplies, IManagedReplies, IManagedReplyConsent, IManagedReplyEvidence
         {
             internal WriteContext Data;
             internal bool Permitted = true;
@@ -32,6 +32,10 @@ namespace IMHelper.Decisions.Checks
             public Task<bool> AuthorizeManagedAsync(DesktopTurn turn, IWin32Window owner) { return Task.FromResult(Permitted); }
             public bool IsManagedCurrent(DesktopTurn turn) { return Permitted; }
             public void RevokeManaged() { Permitted = false; }
+            public void RevokeManaged(DesktopTurn turn) { Permitted = false; }
+            public bool RecheckManaged(DesktopTurn turn, string body) { return Permitted && body == Answer; }
+            internal ManagedFaq Fact;
+            public ManagedFaq ResolveFaq(DesktopTurn turn, string question) { return Fact; }
         }
 
         private static void ManagedCases(string directory)
@@ -53,9 +57,10 @@ namespace IMHelper.Decisions.Checks
                     var input = clock.Live(text);
                     if (round == 2 && branch == "faq")
                     {
-                        input.WholeRound = text = "周六开门吗？"; input.Topic = Topic.Faq;
-                        input.Evidence = mock.Answer = "周六上午十点开门。"; input.SourceId = "store-v1";
-                        input.EvidenceUntilUtc = clock.UtcNow.AddMinutes(1);
+                        input.WholeRound = text = "周六开门吗？"; input.Topic = Topic.None; input.Semantic = Risk.Unrated;
+                        mock.Answer = "周六上午十点开门。";
+                        mock.Fact = new ManagedFaq("virtual", scope.Account, scope.Contact, false, text, "store-v1", "1",
+                            "问：" + text + " 答：" + mock.Answer, mock.Answer, clock.UtcNow.AddMinutes(1), false, true, true, false);
                     }
                     var turn = Sample(scope, round, text);
                     turn.Identity = new VerifiedIdentity("virtual", scope.Account, scope.Contact, false, null,

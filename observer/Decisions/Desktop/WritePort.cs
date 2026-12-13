@@ -13,6 +13,8 @@ namespace IMHelper.App
 
     internal sealed class WriteContext
     {
+        internal string VerifiedQuestion { get; set; }
+        internal WriteContext Copy() { return (WriteContext)MemberwiseClone(); }
         internal Stamp Target { get; set; }
         internal Incoming Round { get; set; }
         internal bool IdentityVerified { get; set; }

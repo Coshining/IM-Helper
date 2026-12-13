@@ -9,17 +9,20 @@ namespace IMHelper.App
 {
     internal sealed partial class DesktopAdapter
     {
-        private bool Authorized(DesktopTurn turn, WriteContext data)
+        private bool Authorized(DesktopTurn turn, WriteContext data, string body = null)
         {
             var consent = modules.Replies as IManagedReplyConsent;
-            if (consent == null || !Live(turn) || !consent.IsManagedCurrent(turn)) return false;
+            var evidence = modules.Replies as IManagedReplyEvidence;
+            if (consent == null || evidence == null || !Live(turn) || !modules.OwnsPosition(turn) ||
+                !consent.IsManagedCurrent(turn) || (body != null && !evidence.RecheckManaged(turn, body))) return false;
             WriteContext fresh = Inspect(turn);
             if (Validate(turn, fresh) != null || !data.Target.Matches(fresh.Target) ||
                 !fresh.Continuous || !fresh.DetectsIntervention || fresh.Round.AlreadyAnswered) return false;
-            Incoming round = fresh.Round;
+            Incoming round = ClassifyRound(turn, fresh);
             return round.Origin == Origin.Live && round.Topic == data.Round.Topic &&
                 round.WholeRound == data.Round.WholeRound && round.Quotes == data.Round.Quotes &&
                 round.Unresolved == data.Round.Unresolved && round.SourceId == data.Round.SourceId &&
+                round.SourceVersion == data.Round.SourceVersion && round.ExactAnswer == data.Round.ExactAnswer &&
                 round.Evidence == data.Round.Evidence && round.EvidenceUntilUtc == data.Round.EvidenceUntilUtc &&
                 (!data.Target.Group || round.Mention == Mention.DirectVerified) &&
                 Policy.Review(round, null, data.Target.Group, clock.UtcNow).Level == Risk.Routine;
@@ -37,7 +40,7 @@ namespace IMHelper.App
             if (result == null || String.IsNullOrWhiteSpace(result.First) || String.IsNullOrWhiteSpace(result.Basis) ||
                 String.IsNullOrWhiteSpace(result.Risk) || Regex.IsMatch(result.Risk, "阻断|禁止|需本人|需[要]?澄清|异常|超时|失效")) return false;
             if (round.Topic == Topic.Faq)
-                return !String.IsNullOrWhiteSpace(round.SourceId) && result.Basis.Contains(round.SourceId) &&
+                return !String.IsNullOrWhiteSpace(round.SourceId) && result.First == round.ExactAnswer &&
                     round.Evidence.Contains(result.First);
             string text = result.First.Trim();
             return round.Topic == Topic.Greeting
@@ -66,7 +69,7 @@ namespace IMHelper.App
                     }
                     Suggestions result = await task;
                     if (turn != current || request.IsCancellationRequested || !engine.CanGenerate(data.Target)) return;
-                    if (provider != modules.Replies || !Authorized(turn, data) || !Supported(data.Round, result))
+                    if (provider != modules.Replies || !Supported(data.Round, result) || !Authorized(turn, data, result.First))
                     {
                         HandOff(turn, "托管结果缺少可靠依据或授权");
                         return;
