@@ -69,7 +69,7 @@ internal static partial class Checks
     {
         try
         {
-            Proof(); Restricted(); Roots(); Submissions(); Discovery(); Privacy();
+            Proof(); Restricted(); Roots(); Submissions(); Discovery(); Privacy(); DailyCases();
             if (args.Length == 1 && args[0] == "--synthetic-window") Window();
             return 0;
         }
