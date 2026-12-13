@@ -15,6 +15,7 @@ namespace IMHelper.App
         private readonly EventWaitHandle stop;
         private readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer { Interval = 120 };
         private readonly NotifyIcon tray;
+        private readonly FollowWindow follow;
         private DesktopScope scope;
         private CancellationTokenSource session;
         private IDesktopObserver observer;
@@ -30,6 +31,7 @@ namespace IMHelper.App
             Console = new ConsoleWindow(modules);
             Pane = new ReplyPane(modules) { Dock = DockStyle.Fill };
             Console.Session.Controls.Add(Pane); Pane.BringToFront();
+            follow = new FollowWindow(Console, Pane);
             Console.Start.Click += delegate { Guard(Start); };
             Console.Next.Click += delegate { Guard(() => Sample(false)); };
             Console.Switch.Click += delegate { Guard(() => Sample(true)); };
@@ -83,7 +85,7 @@ namespace IMHelper.App
             locked = args.Reason != SessionSwitchReason.SessionUnlock && args.Reason != SessionSwitchReason.ConsoleConnect;
             modules.Gate.Pause();
             if (!Console.IsDisposed && Console.IsHandleCreated)
-                Console.BeginInvoke(new Action(delegate { Console.Hide(); Pause(); }));
+                Console.BeginInvoke(new Action(delegate { Console.Hide(); follow.Hide(); Pause(); }));
         }
 
         private void Start()
@@ -134,6 +136,8 @@ namespace IMHelper.App
                 var frame = observer.Current;
                 if (frame != null && (frame.View == null || String.IsNullOrWhiteSpace(frame.View.Title) ||
                     (frame.Identity != null && !frame.Identity.Valid(scope)))) frame = null;
+                if (frame != null && !follow.Follow(frame.Window)) frame = null;
+                if (frame == null) follow.Embed();
                 if (active != frame || (Pane.Current != null && Pane.Current.Stop.IsCancellationRequested))
                 {
                     bool successor = Continues(active, frame);
@@ -156,7 +160,7 @@ namespace IMHelper.App
         private static bool Continues(ObservedChat before, ObservedChat after)
         {
             if (before == null || after == null || after.Baseline || before.Window != after.Window ||
-                before.Generation != after.Generation || before.Identity == null || after.Identity == null) return false;
+                before.Identity == null || after.Identity == null) return false;
             var previous = before.Identity; var next = after.Identity;
             return previous.Plugin == next.Plugin && previous.Binding == next.Binding &&
                 previous.Account == next.Account && previous.Contact == next.Contact && previous.Group == next.Group &&
@@ -173,6 +177,7 @@ namespace IMHelper.App
         {
             modules.Gate.Pause();
             active = null;
+            follow.Embed();
             if (session != null) StopPart(session.Cancel);
             StopPart(() => Pane.Reset(false));
             if (modules.Actions != null) StopPart(modules.Actions.Pause);
@@ -200,7 +205,7 @@ namespace IMHelper.App
                 poll.Dispose();
                 if (!exiting) Pause();
                 if (tray != null) tray.Dispose();
-                Console.Dispose(); Menu.Dispose();
+                follow.Dispose(); Console.Dispose(); Menu.Dispose();
             }
             base.Dispose(disposing);
         }
