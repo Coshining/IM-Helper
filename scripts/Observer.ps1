@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('Start','Stop','Test','Discover','Sample','LiveCheck','Status')][string]$Action = 'Start',
+    [ValidateSet('Start','Stop','Build','Test','Discover','Sample','LiveCheck','Status')][string]$Action = 'Start',
     [ValidateSet('Demo','Assistant','Weixin','PairCheck')][string]$Mode = 'Demo',
     [switch]$AllowVisibleChats
 )
@@ -32,8 +32,10 @@ function Build-Observer {
     $refs = @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object {
         '/r:' + (Join-Path $framework "WPF/$_.dll")
     }
+    $refs += @('System.Security','System.Runtime.Serialization','System.IO.Compression',
+        'System.IO.Compression.FileSystem','System.Xml.Linq','System.Net.Http') | ForEach-Object { "/r:$_.dll" }
     $sources = @(Get-ChildItem -Path 'observer' -Filter '*.cs' -Recurse -File | ForEach-Object FullName)
-    & "$framework/csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /warnaserror "/out:$exe" @refs @sources
+    & "$framework/csc.exe" /nologo /langversion:5 /codepage:65001 /target:winexe /platform:x64 /warnaserror "/out:$exe" @refs @sources
     if ($LASTEXITCODE) { throw 'Observer build failed' }
 }
 
@@ -58,6 +60,7 @@ try {
         throw 'Local visible chat OCR requires -AllowVisibleChats'
     }
     Build-Observer
+    if ($Action -eq 'Build') { Write-State 'built'; return }
     if ($Action -in 'Test','Sample','LiveCheck','Start') {
         $env:IMHELPER_UV = (Get-Command uv.exe).Source
         $check = if ($Action -eq 'Test') { 'Vision' } else { 'Runtime' }
