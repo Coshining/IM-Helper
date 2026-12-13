@@ -12,6 +12,7 @@ internal static partial class Probe
     {
         internal object Adapter { get { return Route(Alpha); } }
         internal readonly object Actions;
+        private readonly object router;
         internal readonly object Alpha = Scope("alpha");
         internal readonly string Root;
         internal bool Verified = true;
@@ -22,15 +23,18 @@ internal static partial class Probe
         {
             Root = Path.Combine(Environment.CurrentDirectory, ".codex", name);
             UtcNow = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
-            string implementation = Get(modules, "Actions").GetType().Name;
-            Actions = New(implementation, modules, Root, this);
-            if ((string)Get(Actions, "root") != Root) throw new InvalidOperationException();
+            var registered = Get(modules, "Actions");
+            bool guarded = registered.GetType().Name == "ReferenceGuard";
+            var inner = guarded ? Get(registered, "actions") : registered;
+            router = New(inner.GetType().Name, modules, Root, this);
+            Actions = guarded ? New("ReferenceGuard", router, Get(registered, "current")) : router;
+            if ((string)Get(router, "root") != Root) throw new InvalidOperationException();
             if ((string)Get(Adapter, "root") != Root) throw new InvalidOperationException();
         }
 
         internal object Route(object scope)
         {
-            return Actions.GetType().Name == "DecisionRouter" ? Call(Actions, "For", scope) : Actions;
+            return router.GetType().Name == "DecisionRouter" ? Call(router, "For", scope) : router;
         }
 
         internal DecisionEngine Engine { get { return (DecisionEngine)Get(Adapter, "engine"); } }
