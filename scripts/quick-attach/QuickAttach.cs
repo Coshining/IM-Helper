@@ -34,6 +34,9 @@ internal static class QuickAttach
     {
         var notify = Detached;
         if (notify != null) notify(owner);
+#if QUICK_VISION
+        global::QuickVision.Stop(owner);
+#endif
     }
 
     private sealed class Target : IDisposable
@@ -114,7 +117,6 @@ internal static class QuickAttach
                 if (IsWindowVisible(sidebar) && !IsIconic(sidebar) && target.Valid()) return target.Window;
                 target.Dispose();
                 target = null;
-                attached = false;
                 return IntPtr.Zero;
             }
         }
@@ -225,10 +227,11 @@ internal static class QuickAttach
 
         internal void Stop(string reason)
         {
-            bool wasActive = timer.Enabled;
+            bool wasAttached;
             timer.Stop();
             lock (gate)
             {
+                wasAttached = attached;
                 if (target != null) target.Dispose();
                 target = null;
                 attached = false;
@@ -237,7 +240,7 @@ internal static class QuickAttach
             bool release = picking;
             picking = pressed = firstRelease = false;
             if (release && Capture) Capture = false;
-            if (wasActive) NotifyDetached(owner);
+            if (wasAttached) NotifyDetached(owner);
             if (disposed) return;
             Cursor = Cursors.Default;
             Text = "贴到微信";
