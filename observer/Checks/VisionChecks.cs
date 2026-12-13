@@ -79,7 +79,38 @@ internal static class VisionChecks
                 frame.Rows.All(row => row.Own && row.Text == "IM测试123"), "controlled_pair");
             timeline.Accept(timeline.Generation, frame);
             StateChecks.Require(timeline.Added == 0, "sample_rescan");
+            if (index == 2) ReplayPair(reader, image, Desktop.GetDpiForWindow(target.Handle), frame);
         }
-        Audit.Write("sample frames=3 rescan=0 passed");
+        Audit.Write("sample frames=3 rescan=0 replay_counts=1,2,2 replay_added=0,1,0 passed");
+    }
+
+    private static void ReplayPair(Recognizer reader, Bitmap image, int dpi, Snapshot pair)
+    {
+        int top = 80 * dpi / 96;
+        int bottom = Desktop.ReadableArea(image.Size, dpi).Bottom;
+        var greenRows = Enumerable.Range(top, bottom - top).Where(row =>
+            Enumerable.Range(image.Width / 2, image.Width / 2).Count(column => {
+                var pixel = image.GetPixel(column, row);
+                return pixel.G > 100 && pixel.G - pixel.R > 40 && pixel.G - pixel.B > 40;
+            }) >= 12).ToArray();
+        int gap = Array.FindIndex(greenRows, row => row > (greenRows.First() + greenRows.Last()) / 2);
+        StateChecks.Require(gap > 0 && greenRows[gap] - greenRows[gap - 1] > 2, "pair_gap");
+        var timeline = new Timeline();
+        using (var single = (Bitmap)image.Clone())
+        {
+            using (var canvas = Graphics.FromImage(single))
+            using (var background = new SolidBrush(image.GetPixel(15, greenRows[gap])))
+                canvas.FillRectangle(background, 0, greenRows[gap] - 1, image.Width, bottom - greenRows[gap] + 1);
+            var first = reader.Read(Kind.Chat, dpi, Recognizer.Encode(single));
+            StateChecks.Require(first.Title == pair.Title && first.Rows.SequenceEqual(pair.Rows.Take(1)), "single_control");
+            timeline.Accept(0, first);
+            StateChecks.Require(timeline.Added == 0, "pair_baseline");
+        }
+        foreach (int delta in new[] { 1, 0 })
+        {
+            var next = reader.Read(Kind.Chat, dpi, Recognizer.Encode(image));
+            StateChecks.Require(next.Rows.SequenceEqual(pair.Rows) && timeline.Accept(0, next) &&
+                timeline.Added == delta, "pair_increment");
+        }
     }
 }
