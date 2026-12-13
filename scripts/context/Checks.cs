@@ -18,6 +18,8 @@ namespace IMHelper.Context
             yield return "T09-formats";
             External(root);
             yield return "T09-Dify-mock";
+            Skills(root, project);
+            yield return "T12-skills";
         }
 
         static void Require(bool valid, string code)
