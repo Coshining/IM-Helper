@@ -28,6 +28,14 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using IMHelper.App;
 using IMHelper.Replies;
+internal static class Audit
+{
+    internal static void Write(string status)
+    {
+        if (!status.StartsWith("memory_title_rejected reason=", StringComparison.Ordinal))
+            throw new InvalidOperationException("unexpected audit event");
+    }
+}
 namespace IMHelper.App
 {
     internal sealed partial class DesktopModules
@@ -234,6 +242,40 @@ static class MemoryChecks
     }
 
 #if IMHELPER_APP
+    static void Restore(string path, bool dual)
+    {
+        using (var stop = new CancellationTokenSource())
+        {
+            var scope = new DesktopScope("a","id",false,false,stop.Token);
+            var bridge = new MemoryBridge(path);
+            var app = new DesktopModules(bridge);
+            using (var record = new DesktopArchive(path,scope,"test","标题",true))
+                record.Service.Consent(record.Chat,true,false);
+            var merges = new System.Collections.Generic.List<MergeResult>();
+            app.MemoryMerged += (turn,result)=>merges.Add(result);
+            var sample = new Snapshot("id",new Bubble(false,"同文"));
+            for (int position = 10; position <= 13; position++)
+            {
+                foreach (int window in dual ? new[]{11,22} : new[]{11})
+                {
+                    var turn = new DesktopTurn(scope,new IntPtr(window),position,sample,stop.Token,position <= 12);
+                    turn.Identity = new VerifiedIdentity("test","a","id",false,null,window,position,position,
+                        stop.Token,()=>true,position < 12 ? 0 : position);
+                    app.Publish(turn);
+                }
+            }
+            using (var record = new DesktopArchive(path,scope,"test","标题",false))
+            {
+                var rows = record.Service.ReadHistory(record.Chat).Messages;
+                var tail = rows.Last();
+                Check(merges.Count == (dual ? 6 : 4) && merges.Take(merges.Count-1).All(result=>!result.NewIncoming.Any()),"baseline silent");
+                Check(tail.SourcePosition == 13 && merges.Last().Added == 1 && merges.Last().NewIncoming.Single() == tail.Id,
+                    (dual ? "restoreSameText" : "restoreSingle") + " tail=" + tail.SourcePosition);
+                Check(rows.Length == 2 && rows.First().SourcePosition == 0,"no inferred position for historical text");
+            }
+        }
+    }
+
     static void CheckPositions(string path)
     {
         using (var stop = new CancellationTokenSource())
@@ -502,6 +544,8 @@ static class MemoryChecks
             NativeReplay(args[0]);
 #if IMHELPER_APP
             CheckBridge(Path.Combine(args[0],"flow"));
+            Restore(Path.Combine(args[0],"single"),false);
+            Restore(Path.Combine(args[0],"dual"),true);
             CheckPositions(Path.Combine(args[0],"anchors"));
             Desktop(Path.Combine(args[0],"desktop"));
             RevokeDuringReply(Path.Combine(args[0],"revoke"));
@@ -526,7 +570,7 @@ try {
     $files = @($entry)
     if ($Desktop) {
         $files += '/define:IMHELPER_APP'
-        foreach ($file in 'App/Ports.cs','App/ConsoleWindow.cs','App/DesktopGate.cs','Timeline.cs','Audit.cs',
+        foreach ($file in 'App/Ports.cs','App/ConsoleWindow.cs','App/DesktopGate.cs','Timeline.cs',
             'App/ReplyPane.cs','Decisions/Desktop/WritePort.cs','Decisions/Contracts.cs','Decisions/Policy.cs','Decisions/Vault.cs',
             'Replies/ReplyContext.cs','Replies/ReplyPreview.cs','Replies/ReplyStore.cs','Replies/ReplyResult.cs',
             'Replies/CloudReplyService.cs') {

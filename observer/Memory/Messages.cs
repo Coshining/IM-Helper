@@ -166,6 +166,25 @@ namespace IMHelper.Memory
         [DataMember] internal List<Message> Rows = new List<Message>();
         [DataMember] internal bool HasGap;
         [DataMember] internal long Sequence;
+        [DataMember] long baselinePosition, baselineSequence;
+
+        internal long TailPosition
+        {
+            get
+            {
+                if (Rows.Count == 0) return 0;
+                var tail = Rows[Rows.Count - 1];
+                return tail.Sequence == baselineSequence ? baselinePosition : tail.SourcePosition;
+            }
+        }
+
+        internal bool RecordBaseline(long position)
+        {
+            if (Rows.Count == 0 || position <= TailPosition) return false;
+            baselineSequence = Rows[Rows.Count - 1].Sequence;
+            baselinePosition = position;
+            return true;
+        }
 
         internal bool Purge(DateTimeOffset now)
         {
@@ -178,7 +197,7 @@ namespace IMHelper.Memory
         {
             if (!older && Rows.Count > 0 && page.Length > 0)
             {
-                long previous = Rows[Rows.Count - 1].SourcePosition;
+                long previous = TailPosition;
                 long latest = page[page.Length - 1].SourcePosition;
                 if (previous > 0 && latest > 0)
                 {

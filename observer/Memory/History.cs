@@ -87,11 +87,11 @@ namespace IMHelper.Memory
                     Release(binding);
                     return new MergeResult(data, 0, new Guid[0]);
                 }
-                if (!older && data.Rows.Count > 0 && rows[rows.Length - 1].SourcePosition > 0 &&
-                    rows[rows.Length - 1].SourcePosition <= data.Rows[data.Rows.Count - 1].SourcePosition)
+                var latest = rows[rows.Length - 1];
+                if (!older && latest.SourcePosition > 0 && latest.SourcePosition <= data.TailPosition)
                 {
-                    if (rows[rows.Length - 1].SourcePosition == data.Rows[data.Rows.Count - 1].SourcePosition &&
-                        data.Rows[data.Rows.Count - 1].Matches(rows[rows.Length - 1]) && atBottom && !data.HasGap)
+                    if (latest.SourcePosition == data.TailPosition &&
+                        data.Rows[data.Rows.Count - 1].Matches(latest) && atBottom && !data.HasGap)
                         atTail.Add(binding);
                     else Release(binding);
                     return new MergeResult(data, 0, new Guid[0]);
@@ -137,7 +137,12 @@ namespace IMHelper.Memory
                 data.HasGap |= gap;
                 if (data.HasGap) Pause(binding.Key);
                 else if (start + rows.Length < data.Rows.Count) Release(binding);
-                else if (atBottom && !older) atTail.Add(binding);
+                else if (atBottom && !older)
+                {
+                    atTail.Add(binding);
+                    if (capture == Capture.Baseline || capture == Capture.Resume)
+                        dirty |= data.RecordBaseline(latest.SourcePosition);
+                }
                 if (dirty) Save(binding, data);
                 Guid[] incoming = live && overlap.HasValue && !data.HasGap ? Incoming(data, after) : new Guid[0];
                 return new MergeResult(data, added, incoming);
