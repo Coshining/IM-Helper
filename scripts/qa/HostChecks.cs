@@ -99,6 +99,9 @@ internal sealed partial class HostChecks : IDisposable
 #if DISPATCH
         RunDispatch();
 #endif
+#if DOUBLE_CHECK
+        RunFocus();
+#endif
         return failed == 0;
     }
 

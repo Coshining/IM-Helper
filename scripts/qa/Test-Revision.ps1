@@ -136,6 +136,10 @@ try {
             $options += '/define:EDGE'
             $extra += Join-Path $PSScriptRoot 'HostChecks.cs'
             if ($dispatch) { $extra += Join-Path $PSScriptRoot 'dispatch/DispatchChecks.cs' }
+            if ($dispatch -and $window.Contains('root.Messages') -and (Source 'Watch.cs').Contains('private bool CheckFrame(')) {
+                $options += '/define:DOUBLE_CHECK'
+                $extra += Join-Path $PSScriptRoot 'dispatch/FocusChecks.cs'
+            }
         }
         $actions = Join-Path $out 'Actions.exe'
         Assert-Offline $extra
