@@ -1,5 +1,29 @@
 namespace IMHelper.Extensions.V1
 {
+    public sealed class Challenge
+    {
+        [Rule(Min = 1)] public string @instance;
+        [Rule(Min = 1)] public string @nonce;
+        public Binding @binding;
+        [Rule(Min = 1)] public string @plugin;
+        [Rule(Min = 1)] public string @version;
+        [Rule(Min = 64)] public string @digest;
+    }
+    public sealed class SourceFrame
+    {
+        [Rule(Min = 1)] public string @application;
+        [Rule(Min = 64)] public string @image;
+        [Rule(Min = 1)] public string @handle;
+        [Rule(Min = 1)] public int @pid;
+        [Rule(Min = 1)] public string @start;
+        public Chat @chat;
+        public string[] @positions;
+    }
+    public sealed class Attestation
+    {
+        public SourceFrame @frame;
+        [Rule(Min = 1)] public string @signature;
+    }
     public sealed class Empty
     {
     }
@@ -197,6 +221,7 @@ namespace IMHelper.Extensions.V1
                 case "shutdown": return notification ? null : response ? typeof(Empty) : typeof(Empty);
                 case "windows.list": return notification ? null : response ? typeof(WindowList) : typeof(Empty);
                 case "chat.snapshot": return notification ? null : response ? typeof(Chat) : typeof(Binding);
+                case "chat.attest": return notification ? null : response ? typeof(Attestation) : typeof(Challenge);
                 case "inbox.scan": return notification ? null : response ? typeof(Inbox) : typeof(Scan);
                 case "inbox.open": return notification ? null : response ? typeof(Opened) : typeof(Open);
                 case "history.page": return notification ? null : response ? typeof(History) : typeof(Page);

@@ -92,7 +92,7 @@ namespace IMHelper.Extensions
             Highest = config.VersionOf("target_max");
             if (Highest < Lowest) throw new InvalidDataException("toml.target_max");
             Entry = config.Read("entry", "(rules\\.toml|[A-Za-z][A-Za-z0-9_-]*\\.exe)");
-            Capabilities = config.Set("capabilities", "observe", "inbox.scan", "inbox.open", "history", "send", "feed");
+            Capabilities = config.Set("capabilities", "observe", "attest", "inbox.scan", "inbox.open", "history", "send", "feed");
             Permissions = config.Set("permissions", "read", "open", "write", "network", "capture");
             if (!Capabilities.Contains("observe") || !Permissions.Contains("read") ||
                 (Capabilities.Contains("send") && !Permissions.Contains("write")) ||

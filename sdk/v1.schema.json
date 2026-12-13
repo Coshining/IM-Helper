@@ -4,12 +4,18 @@
   "x-methods":{
     "initialize":["Hello","Ready"],"shutdown":["Empty","Empty"],
     "windows.list":["Empty","WindowList"],"chat.snapshot":["Binding","Chat"],
+    "chat.attest":["Challenge","Attestation"],
     "inbox.scan":["Scan","Inbox"],"inbox.open":["Open","Opened"],
     "history.page":["Page","History"],"feed.scan":["FeedQuery","Feed"],
     "send.prepare":["TargetCheck","Permit"],"send.commit":["Commit","Outcome"],"send.cancel":["Cancel","Outcome"],
     "window.changed":["WindowEvent"],"chat.changed":["ChatEvent"],"inbox.changed":["InboxEvent"]
   },
   "$defs":{
+    "Challenge":{"type":"object","additionalProperties":false,"required":["instance","nonce","binding","plugin","version","digest"],"properties":{
+      "instance":{"type":"string","minLength":1},"nonce":{"type":"string","minLength":1},"binding":{"$ref":"#/$defs/Binding"},"plugin":{"type":"string","minLength":1},"version":{"type":"string","minLength":1},"digest":{"type":"string","minLength":64}}},
+    "SourceFrame":{"type":"object","additionalProperties":false,"required":["application","image","handle","pid","start","chat","positions"],"properties":{
+      "application":{"type":"string","minLength":1},"image":{"type":"string","minLength":64},"handle":{"type":"string","minLength":1},"pid":{"type":"integer","minimum":1},"start":{"type":"string","minLength":1},"chat":{"$ref":"#/$defs/Chat"},"positions":{"type":"array","items":{"type":"string"}}}},
+    "Attestation":{"type":"object","additionalProperties":false,"required":["frame","signature"],"properties":{"frame":{"$ref":"#/$defs/SourceFrame"},"signature":{"type":"string","minLength":1}}},
     "Empty":{"type":"object","additionalProperties":false,"required":[],"properties":{}},
     "Fault":{"type":"object","additionalProperties":false,"required":["code","message"],"properties":{
       "code":{"type":"integer","enum":[-32001,-32002,-32003,-32004,-32005,-32006,-32007,-32008,-32601,-32602]},"message":{"type":"string"}}},
