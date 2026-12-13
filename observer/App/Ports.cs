@@ -208,6 +208,17 @@ namespace IMHelper.App
         private readonly Dictionary<Tuple<string, string, string, bool>, PositionOwner> positions =
             new Dictionary<Tuple<string, string, string, bool>, PositionOwner>();
 
+        private void NotifyObserved(DesktopTurn turn)
+        {
+            var subscribers = Observed;
+            if (subscribers == null) return;
+            foreach (Action<DesktopTurn> subscriber in subscribers.GetInvocationList())
+            {
+                if (!turn.Verified) return;
+                subscriber(turn);
+            }
+        }
+
         internal bool Publish(DesktopTurn turn)
         {
             if (turn == null || !turn.Verified || turn.View == null || turn.View.Rows == null ||
@@ -215,7 +226,7 @@ namespace IMHelper.App
             var proof = turn.Identity;
             if (proof.SourcePosition <= 0)
             {
-                if (turn.Baseline && Observed != null) Observed(turn);
+                if (turn.Baseline) NotifyObserved(turn);
                 return false;
             }
             var key = Tuple.Create(proof.Plugin, proof.Account, proof.Contact, proof.Group);
@@ -226,7 +237,7 @@ namespace IMHelper.App
                     (turn.Baseline && latest.OtherWindowActive(turn)))) return false;
                 positions[key] = new PositionOwner(turn);
             }
-            if (Observed != null) Observed(turn);
+            NotifyObserved(turn);
             return OwnsPosition(turn);
         }
 

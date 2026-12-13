@@ -106,9 +106,12 @@ namespace IMHelper.App
         internal void Bind(DesktopScope scope, ObservedChat chat, Func<bool> recheck, bool successor)
         {
             Reset(successor);
-            if (chat == null || scope.Stop.IsCancellationRequested || !recheck()) return;
+            if (chat == null || scope.Stop.IsCancellationRequested || !recheck() ||
+                (chat.Identity != null && !scope.BindPlugin(chat.Identity))) return;
             lifetime = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop,
-                chat.Identity == null ? CancellationToken.None : chat.Identity.Revoked);
+                chat.Identity == null ? CancellationToken.None : chat.Identity.Revoked,
+                chat.Identity == null ? CancellationToken.None : scope.PrivacyToken(chat.Identity.Plugin));
+            if (lifetime.IsCancellationRequested) { Reset(false); return; }
             var turn = new DesktopTurn(scope, chat.Window, chat.Generation, chat.View, lifetime.Token, chat.Baseline)
                 { Identity = chat.Identity };
             Current = turn; validate = recheck;
@@ -219,7 +222,7 @@ namespace IMHelper.App
             try
             {
                 var result = await modules.Actions.ExecuteAsync(turn, action, body, () => Valid(turn) && Body.Text == body);
-                if (turn == Current) Feedback.Text = String.IsNullOrEmpty(result) ? "未获得结果，请人工核查。" : result;
+                if (Check(turn)) Feedback.Text = String.IsNullOrEmpty(result) ? "未获得结果，请人工核查。" : result;
             }
             catch (Exception) { if (turn == Current) Feedback.Text = "操作异常，请核查结果，勿重复提交。"; }
             finally { if (turn == Current) { busy = false; RefreshButtons(); } }

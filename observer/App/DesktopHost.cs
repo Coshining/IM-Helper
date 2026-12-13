@@ -81,7 +81,8 @@ namespace IMHelper.App
                 return;
             }
             if (scope == null || scope.Account != affected.Account || scope.Contact != affected.Contact ||
-                scope.Group != affected.Group || scope.Synthetic != affected.Synthetic) return;
+                scope.Group != affected.Group || scope.Synthetic != affected.Synthetic ||
+                (scope != affected && (scope.VerifiedPlugin == null || scope.VerifiedPlugin != affected.VerifiedPlugin))) return;
             modules.Gate.Pause();
             revoked = active ?? revoked;
             active = null;

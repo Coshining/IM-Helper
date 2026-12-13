@@ -39,6 +39,7 @@ namespace IMHelper.App
         }
 
         internal void Pause() { lock (this) { if (current != null) current.Yield(); } }
+        internal bool Idle { get { lock (this) return current == null; } }
 
         internal sealed class Lease : IDisposable
         {
