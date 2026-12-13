@@ -9,6 +9,20 @@ using IMHelper.Replies;
 
 namespace IMHelper.Memory
 {
+    internal enum TitleRefusal { MissingProof, ViewConflict, ArchiveConflict }
+
+    internal sealed class VerifiedChatTitle
+    {
+        internal readonly VerifiedIdentity Identity;
+        internal readonly string Value;
+
+        internal VerifiedChatTitle(VerifiedIdentity identity, string value)
+        {
+            Identity = identity;
+            Value = Require.Text(value);
+        }
+    }
+
     internal sealed class MemoryBridge
     {
         internal readonly string Root;
@@ -16,6 +30,15 @@ namespace IMHelper.Memory
         internal MemoryBridge(string root) { Root = root; }
         internal event Action<DesktopScope> Invalidated;
         internal event Action<DesktopTurn, MergeResult> Merged;
+        internal Func<DesktopTurn, VerifiedChatTitle> ResolveTitle { get; set; }
+        internal event Action<DesktopScope, TitleRefusal> TitleRejected;
+
+        void RejectTitle(DesktopScope scope, TitleRefusal reason)
+        {
+            continuity.Reset(scope);
+            var notify = TitleRejected;
+            if (notify != null) notify(scope, reason);
+        }
 
         internal void Manage(DesktopScope scope, string plugin, string title, bool create, Action<DesktopArchive> operation)
         {
@@ -133,17 +156,36 @@ namespace IMHelper.Memory
 
         void WithConsent(DesktopTurn turn, bool profile, Action<DesktopArchive> operation)
         {
-            if (!turn.Verified || turn.View == null || String.IsNullOrWhiteSpace(turn.View.Title) ||
+            if (!turn.Verified || turn.View == null ||
                 turn.View.Rows == null || turn.View.Rows.Length == 0 || !turn.Scope.Stop.CanBeCanceled ||
                 turn.View.Rows.Any(row => row == null || String.IsNullOrWhiteSpace(row.Text)) ||
                 (turn.Scope.Group && String.IsNullOrWhiteSpace(turn.Identity.Speaker))) return;
             try
             {
-                using (var archive = new DesktopArchive(Root, turn.Scope, turn.Identity.Plugin, turn.View.Title, false))
+                var identity = turn.Identity;
+                var proof = ResolveTitle == null ? null : ResolveTitle(turn);
+                if (proof == null || proof.Identity != identity || turn.Identity != identity || !turn.Verified)
                 {
-                    if (archive.Chat == null || !archive.Service.Allowed(archive.Chat, profile) || !turn.Verified) return;
-                    operation(archive);
+                    RejectTitle(turn.Scope, TitleRefusal.MissingProof);
+                    return;
                 }
+                if (String.IsNullOrWhiteSpace(turn.View.Title) ||
+                    (turn.View.Title != identity.Contact && turn.View.Title != proof.Value))
+                {
+                    RejectTitle(turn.Scope, TitleRefusal.ViewConflict);
+                    return;
+                }
+                using (var archive = new DesktopArchive(Root, turn.Scope, identity.Plugin, proof.Value, false))
+                {
+                    if (archive.Service == null) return;
+                    if (archive.Chat != null)
+                    {
+                        if (archive.Service.Allowed(archive.Chat, profile) && turn.Verified && turn.Identity == identity)
+                            operation(archive);
+                        return;
+                    }
+                }
+                RejectTitle(turn.Scope, TitleRefusal.ArchiveConflict);
             }
             catch (Exception error)
             {

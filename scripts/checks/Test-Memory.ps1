@@ -32,7 +32,12 @@ namespace IMHelper.App
 {
     internal sealed partial class DesktopModules
     {
-        internal DesktopModules(MemoryBridge bridge) { WireMemory(bridge); }
+        internal DesktopModules(MemoryBridge bridge)
+        {
+            WireMemory(bridge);
+            MemoryTitleProvider = turn => new VerifiedChatTitle(turn.Identity,
+                turn.Scope.Group ? "群" : turn.Scope.Contact == "id" ? "标题" : "合成");
+        }
     }
 }
 #endif
@@ -291,7 +296,9 @@ static class MemoryChecks
                 record.Service.Consent(record.Chat,true,false);
             var bubble = new Bubble(false,"同文");
             int incoming = 0, added = 0;
-            bridge.Merged += (turn,result)=> { incoming += result.NewIncoming.Length; added += result.Added; };
+            app.MemoryMerged += (turn,result)=> { incoming += result.NewIncoming.Length; added += result.Added; };
+            TitleRefusal? refusal = null;
+            app.MemoryTitleRejected += (affected,reason) => refusal = reason;
             Action<int,string,Bubble[]> publish = (round,title,rows)=>{
                 var turn = new DesktopTurn(scope,new IntPtr(11),round,new Snapshot(title,rows),stop.Token,round == 1);
                 turn.Identity = new VerifiedIdentity("test","a","id",false,null,1,round,round,stop.Token,()=>true,100+rows.Length);
@@ -301,8 +308,30 @@ static class MemoryChecks
             publish(2,"标题",new[]{bubble,bubble});
             int liveAdded = added - 1;
             publish(3,"id",new[]{bubble,bubble,bubble});
-            Check(liveAdded == 1 && incoming == 1 && added == 2,
+            Check(liveAdded == 1 && incoming == 2 && added == 3,
                 "liveAdded="+liveAdded+" incoming="+incoming+" idTitleAdded="+(added-2));
+            app.MemoryTitleProvider = null;
+            publish(4,"id",new[]{bubble,bubble,bubble,bubble});
+            Check(added == 3 && refusal == TitleRefusal.MissingProof,"missing title");
+            app.MemoryTitleProvider = turn=>new VerifiedChatTitle(turn.Identity,"改名");
+            publish(5,"id",new[]{bubble,bubble,bubble,bubble,bubble});
+            Check(added == 3 && refusal == TitleRefusal.ArchiveConflict,"archive title");
+            publish(6,"冲突",Enumerable.Repeat(bubble,6).ToArray());
+            Check(added == 3 && refusal == TitleRefusal.ViewConflict,"visible title");
+            var other = new DesktopScope("a","other",false,false,stop.Token);
+            using (var record = new DesktopArchive(path,other,"test","标题",true))
+                record.Service.Consent(record.Chat,true,false);
+            var same = new DesktopTurn(other,new IntPtr(22),1,new Snapshot("other",bubble),stop.Token,true);
+            same.Identity = new VerifiedIdentity("test","a","other",false,null,2,1,1,stop.Token,()=>true,101);
+            app.MemoryTitleProvider = turn=>new VerifiedChatTitle(turn.Identity,"标题");
+            app.Publish(same);
+            using (var record = new DesktopArchive(path,other,"test","标题",false))
+                Check(record.Service.ReadHistory(record.Chat).Messages.Length == 1,"same title separate archive");
+            using (var record = new DesktopArchive(path,scope,"test","标题",false))
+                Check(record.Service.ReadHistory(record.Chat).Messages.Length == 3,"original unchanged");
+            app.MemoryTitleProvider = turn=>new VerifiedChatTitle(same.Identity,"标题");
+            publish(7,"标题",Enumerable.Repeat(bubble,7).ToArray());
+            Check(refusal == TitleRefusal.MissingProof && added == 4,"same title stale proof");
         }
     }
 
