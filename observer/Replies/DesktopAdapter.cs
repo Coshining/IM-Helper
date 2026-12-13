@@ -42,9 +42,14 @@ namespace IMHelper.App
 
         internal static ReplyStore OpenStore(string account)
         {
+            return new ReplyStore(ReplyDirectory(), account);
+        }
+
+        internal static string ReplyDirectory()
+        {
             string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrEmpty(root)) throw new IOException();
-            return new ReplyStore(Path.Combine(root, "IM-Helper", "Replies"), account);
+            return Path.Combine(root, "IM-Helper", "Replies");
         }
 
         private ReplyContext Context(DesktopTurn turn, string tone)

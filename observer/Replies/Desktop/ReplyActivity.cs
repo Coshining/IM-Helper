@@ -33,11 +33,16 @@ namespace IMHelper.App
         {
             this.adapter = adapter;
             Owner = new ReplyOwner(turn.Identity);
-            lifetime = CancellationTokenSource.CreateLinkedTokenSource(access, turn.Scope.Stop, turn.Stop, turn.Identity.Revoked);
+            lifetime = CancellationTokenSource.CreateLinkedTokenSource(access, turn.Scope.PrivacyToken(Owner.Plugin),
+                turn.Scope.Stop, turn.Stop, turn.Identity.Revoked);
             Stop = lifetime.Token;
         }
 
-        internal void Cancel() { lifetime.Cancel(); }
+        internal void Cancel()
+        {
+            try { lifetime.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
 
         public void Dispose()
         {
@@ -51,14 +56,17 @@ namespace IMHelper.App
         private readonly HashSet<ReplyActivity> activities = new HashSet<ReplyActivity>();
         internal Func<ReplyOwner, CancellationToken> Access = owner => CancellationToken.None;
 
-        private ReplyActivity Track(DesktopTurn turn)
+        internal ReplyActivity Track(DesktopTurn turn)
         {
             if (turn.Scope.Synthetic || !turn.Verified) throw new OperationCanceledException();
-            var token = Access(new ReplyOwner(turn.Identity));
-            token.ThrowIfCancellationRequested();
-            var activity = new ReplyActivity(this, turn, token);
-            lock (activities) activities.Add(activity);
-            return activity;
+            lock (activities)
+            {
+                var token = Access(new ReplyOwner(turn.Identity));
+                token.ThrowIfCancellationRequested();
+                var activity = new ReplyActivity(this, turn, token);
+                activities.Add(activity);
+                return activity;
+            }
         }
 
         internal void Release(ReplyActivity activity)
