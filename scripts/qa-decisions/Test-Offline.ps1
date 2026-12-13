@@ -8,21 +8,21 @@ $revision = '12e2eb4a12daadedc7bfa883c406d04df480b64a'
 $logs = Join-Path $root 'logs'
 [void][IO.Directory]::CreateDirectory($logs)
 if ((Get-Item -LiteralPath $logs).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Indirect log path' }
-$name = 'qa-decisions-' + [DateTime]::UtcNow.Ticks + '-' + [guid]::NewGuid().ToString('N').Substring(0,10)
+$name = 'qa-decisions-' + [guid]::NewGuid().ToString('D')
 $log = Join-Path $logs "$name.log"
 $work = Join-Path $logs $name
 function Record([string]$Line) {
     [IO.File]::AppendAllText($log, $Line + [Environment]::NewLine, [Text.Encoding]::UTF8)
     Write-Host $Line
 }
-Record "start=$name product=$revision ps=$($PSVersionTable.PSVersion) os=$([Environment]::OSVersion.Version) offline=true"
+Record "start=$name utc=$([DateTime]::UtcNow.ToString('o')) product=$revision ps=$($PSVersionTable.PSVersion) os=$([Environment]::OSVersion.Version) offline=true"
 try {
     if (Test-Path -LiteralPath $work) { throw 'Existing run directory' }
     [void][IO.Directory]::CreateDirectory($work)
     $files = @('Decisions/Contracts','Decisions/DecisionEngine','Decisions/Policy','Decisions/ReviewFlow',
         'Decisions/Submission','Decisions/Vault','Decisions/Desktop/WritePort','WeixinAdapter/Evidence',
         'Context/Store','Context/SessionBindings','Context/Local/Documents','Context/Local/Knowledge',
-        'Context/Local/Pdf','Context/Skills/Packages','Context/Skills/Strategies') | ForEach-Object { "observer/$_.cs" }
+        'Context/Local/Pdf','Context/Skills/Packages','Context/Skills/Strategies','Replies/Managed/ManagedGrant') | ForEach-Object { "observer/$_.cs" }
     $zip = Join-Path $work 'fixed.zip'
     & git --no-lazy-fetch -c core.autocrlf=false -C $root archive --format=zip "--output=$zip" $revision -- @files
     if ($LASTEXITCODE -ne 0) { throw 'Cannot archive fixed sources' }

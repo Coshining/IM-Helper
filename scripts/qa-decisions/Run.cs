@@ -44,6 +44,7 @@ internal sealed partial class Probe : IClock, IDisposable
         root = args.Single();
         if (Directory.Exists(root)) return 1;
         PrivateCases();
+        GroupCases();
         Console.WriteLine("passed={0} failed={1} errors={2}", passed, failed, errors);
         return errors > 0 ? 1 : failed > 0 ? 2 : 0;
     }

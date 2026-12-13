@@ -2,7 +2,11 @@ using System;
 using System.Threading;
 
 internal sealed class Bubble { internal Bubble(bool own, string text) { } }
-internal sealed class Snapshot { internal Snapshot(string chat, Bubble[] rows) { } }
+internal sealed class Snapshot
+{
+    internal readonly Bubble[] Rows;
+    internal Snapshot(string chat, Bubble[] rows) { Rows = rows; }
+}
 
 namespace IMHelper.App
 {
@@ -18,8 +22,13 @@ namespace IMHelper.App
     internal interface IDesktopObserver : IDisposable { ObservedChat Current { get; } }
     internal sealed class VerifiedIdentity
     {
+        internal readonly string Plugin, Speaker;
+        internal readonly long Binding, Round, Revision;
         internal VerifiedIdentity(string plugin, string account, string chat, bool group, string speaker,
-            long binding, long round, long revision, CancellationToken token, Func<bool> check, long position) { }
+            long binding, long round, long revision, CancellationToken token, Func<bool> check, long position)
+        {
+            Plugin = plugin; Speaker = speaker; Binding = binding; Round = round; Revision = revision;
+        }
     }
 
     internal sealed class ObservedChat
@@ -43,6 +52,28 @@ namespace IMHelper.App
         internal int Generation { get; set; }
         internal bool Baseline { get; set; }
         internal VerifiedIdentity Identity { get; set; }
-        internal bool Verified { get { return false; } }
+        internal CancellationToken Stop { get; set; }
+        internal bool Verified { get; set; }
     }
+}
+
+namespace IMHelper.Replies
+{
+    internal sealed class ReplyOwner { internal ReplyOwner(IMHelper.App.VerifiedIdentity identity) { throw new NotSupportedException(); } }
+    internal sealed class CloudReplyService { }
+    internal sealed class ReplyContext
+    {
+        internal ReplyEvidence[] Evidence { get; set; }
+        internal string Profile { get; set; }
+        internal string Skill { get; set; }
+        internal string Style { get; set; }
+    }
+    internal sealed class ReplyEvidence
+    {
+        internal string Name { get; set; }
+        internal string Version { get; set; }
+        internal string Location { get; set; }
+        internal string Quote { get; set; }
+    }
+    internal static class Redactor { internal static bool UnsafeOutput(string text) { throw new NotSupportedException(); } }
 }
