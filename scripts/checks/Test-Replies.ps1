@@ -113,11 +113,87 @@ static class Checks
         }
     }
 
+    static int calls;
+    static string sent;
+    static Func<CancellationToken, Task<byte[]>> respond;
+    static Task<byte[]> Mock(HttpWebRequest request, byte[] body, CancellationToken token)
+    {
+        Interlocked.Increment(ref calls);
+        if (request.RequestUri.AbsoluteUri != "https://provider.invalid/compatible-mode/v1/chat/completions" ||
+            request.Method != "POST" || request.AllowAutoRedirect || request.Headers["Authorization"] != "Bearer " + Key)
+            throw new InvalidOperationException();
+        sent = Encoding.UTF8.GetString(body);
+        return respond(token);
+    }
+
+    static async Task Cloud()
+    {
+        var store = new ReplyStore(Root, "cloud");
+        var service = new CloudReplyService(store, Mock);
+        Check(service.Preview(Context()).Status == ReplyStatus.NotConfigured, "missing-config");
+        store.Configure(Settings(), Key);
+        var context = Context();
+        var plan = service.Preview(context);
+        var data = plan.Data;
+        var none = CancellationToken.None;
+        Func<bool> current = () => true;
+        respond = token => Task.FromResult(Response(Answer));
+        Check((await service.GenerateAsync(plan, ReplyData.Messages, current, none)).Status == ReplyStatus.Denied, "permission");
+        Check((await service.GenerateAsync(plan, data, () => false, none)).Status == ReplyStatus.Stale, "stale");
+        Check((await service.GenerateAsync(plan, data, current, new CancellationToken(true))).Status == ReplyStatus.Cancelled, "cancel");
+        store.Configure(Settings(), Key);
+        Check((await service.GenerateAsync(plan, data, current, none)).Status == ReplyStatus.Stale && calls == 0, "reconfigure");
+        plan = service.Preview(context);
+        context.Messages[1] = new ReplyMessage(true, "changed");
+        var result = await service.GenerateAsync(plan, data, current, none);
+        Check(result.Status == ReplyStatus.Success && sent == plan.Payload && !sent.Contains(Key) && !sent.Contains("changed"), "send");
+        Check((await service.GenerateAsync(plan, data, current, none)).Status == ReplyStatus.Stale && calls == 1, "reuse");
+        var usage = service.Preview(context).Usage;
+        Check(usage.DailyYuan == 0.002m && usage.MonthlyOutputTokens == 50 && usage.MonthlyReservedYuan == 0, "settle");
+        bool valid = true;
+        respond = token => { valid = false; return Task.FromResult(Response(Answer)); };
+        result = await service.GenerateAsync(service.Preview(context), data, () => valid, none);
+        Check(result.Status == ReplyStatus.Stale && result.Candidates.Count == 0 && result.ChargeYuan.HasValue, "late");
+        respond = token => { throw new WebException(Key); };
+        result = await service.GenerateAsync(service.Preview(context), data, current, none);
+        Check(result.Status == ReplyStatus.NetworkError && result.ReservedYuan > 0 && calls == 3, "offline");
+        respond = token => Task.FromResult(Response(Answer, false));
+        result = await service.GenerateAsync(service.Preview(context), data, current, none);
+        Check(result.Status == ReplyStatus.Success && !result.ChargeYuan.HasValue && result.ReservedYuan > 0, "unknown-charge");
+
+        var timeout = Settings(); timeout.TimeoutMilliseconds = 150;
+        store.Configure(timeout, Key);
+        respond = async token => { await Task.Delay(1500, token); return Response(Answer); };
+        result = await service.GenerateAsync(service.Preview(context), data, current, none);
+        Check(result.Status == ReplyStatus.Timeout && result.Candidates.Count == 0, "timeout");
+
+        store = new ReplyStore(Root, "race");
+        store.Configure(Settings(), Key);
+        service = new CloudReplyService(store, Mock);
+        var limit = Settings(); limit.DailyLimitYuan = service.Preview(context).EstimatedYuan;
+        store.Configure(limit, Key);
+        var first = service.Preview(context);
+        var other = new CloudReplyService(new ReplyStore(Root, "race"), Mock);
+        var second = other.Preview(context);
+        var started = new TaskCompletionSource<bool>();
+        respond = async token => { started.SetResult(true); await Task.Delay(5000, token); return Response(Answer); };
+        using (var cancel = new CancellationTokenSource()) {
+            var pending = service.GenerateAsync(first, data, current, cancel.Token);
+            Check(await Task.WhenAny(started.Task, Task.Delay(2000)) == started.Task, "started");
+            result = await other.GenerateAsync(second, data, current, none);
+            Check(result.Status == ReplyStatus.BudgetExceeded && calls == 6, "race");
+            cancel.Cancel();
+            result = await pending;
+            Check(result.Status == ReplyStatus.Cancelled && other.Preview(context).Status == ReplyStatus.BudgetExceeded, "pending");
+        }
+    }
+
     public static void Main()
     {
         Storage();
         Preview();
         Parsing();
+        Cloud().GetAwaiter().GetResult();
         Console.WriteLine("checks=" + count);
     }
 }
@@ -130,8 +206,11 @@ try {
     $sources = @(Get-ChildItem (Join-Path $root 'observer/Replies') -Recurse -Filter '*.cs' -File | ForEach-Object FullName)
     & "$framework/csc.exe" /nologo /langversion:5 /codepage:65001 /warnaserror /platform:x64 "/out:$exe" $runner @sources
     if ($LASTEXITCODE) { throw 'Replies compilation failed' }
-    & $exe
-    if ($LASTEXITCODE) { throw 'Replies checks failed' }
+    Push-Location $root
+    try {
+        & $exe
+        if ($LASTEXITCODE) { throw 'Replies checks failed' }
+    } finally { Pop-Location }
     Write-Check 'pass'
 } catch {
     Write-Check "fail line=$($_.InvocationInfo.ScriptLineNumber)"

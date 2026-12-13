@@ -66,6 +66,7 @@ namespace IMHelper.Replies
         internal ReplyPreview() { }
         internal Guid Revision { get; set; }
         internal ReplyEvidence[] Sources { get; set; }
+        internal int Used;
         public ReplyStatus Status { get; internal set; }
         public ReplySettings Settings { get; internal set; }
         public ReplyUsage Usage { get; internal set; }
@@ -79,10 +80,13 @@ namespace IMHelper.Replies
     {
         private readonly ReplyStore store;
 
-        public CloudReplyService(ReplyStore store)
+        public CloudReplyService(ReplyStore store) : this(store, ReplyHttp.PostAsync) { }
+
+        internal CloudReplyService(ReplyStore store, ReplyPost post)
         {
             if (store == null) throw new ArgumentNullException("store");
             this.store = store;
+            this.post = post;
         }
 
         public ReplyPreview Preview(ReplyContext context)
