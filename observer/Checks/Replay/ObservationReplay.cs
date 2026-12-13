@@ -28,6 +28,28 @@ internal static class ObservationReplay
         Tick(watch, surface);
     }
 
+    private static void FocusRoundTrip(Surface main)
+    {
+        var other = new Surface(2, Kind.Chat, "A", new Rectangle(1100, 0, 600, 640), 1);
+        Desktop.Layers.Add(other);
+        using (var watch = new Watch(main.Target, false))
+        {
+            Tick(watch, main);
+            Finish(watch, main);
+            var previous = watch.Preview;
+            int generation = watch.Generation;
+            Desktop.Foreground = other.Target.Handle;
+            Tick(watch, main);
+            Desktop.Foreground = main.Target.Handle;
+            Tick(watch, main);
+            Require(previous != null && !watch.Revalidate(generation, previous) && watch.Generation > generation,
+                "focus.rejectUnattendedRoundTrip");
+            if (watch.Preview == null) Finish(watch, main);
+            Require(watch.Preview != null && watch.Added == 0, "focus.restoreBaseline");
+        }
+        Desktop.Layers.Remove(other);
+    }
+
     [STAThread]
     private static int Main()
     {
@@ -46,6 +68,7 @@ internal static class ObservationReplay
         Recognizer.Frames[1] = ReadOnlyChecks.View("A", "x");
         Recognizer.Frames[2] = ReadOnlyChecks.View("A", "x", "x");
         Recognizer.Frames[3] = ReadOnlyChecks.View("B", "y");
+        FocusRoundTrip(surface);
         foreach (var kind in new[] { Weixin.Classify("mmui::ChatSingleWindow", "A"), Weixin.Classify(qt, "A", true, true) })
         {
             var chat = new Surface(2, kind, "A", surface.Area, 1);

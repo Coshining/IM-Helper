@@ -21,6 +21,7 @@ internal sealed class Watch : IDisposable
     private Rectangle sampledArea;
     private int sampledDpi;
     private bool hadSlot;
+    private bool wasForeground;
     private bool disposed;
     private bool validating;
     private int sessionEpoch;
@@ -159,7 +160,11 @@ internal sealed class Watch : IDisposable
         if (disposed) return;
         int dpi = Desktop.GetDpiForWindow(Target.Handle);
         int epoch = Volatile.Read(ref sessionEpoch);
-        if (epoch != acceptedEpoch || hadSlot != !slot.IsEmpty || area != sampledArea || dpi != sampledDpi)
+        bool foreground = !demo && Desktop.GetForegroundWindow() == Target.Handle;
+        bool lostFocus = wasForeground && !foreground;
+        bool gainedFocus = !wasForeground && foreground;
+        wasForeground = foreground;
+        if (lostFocus || epoch != acceptedEpoch || hadSlot != !slot.IsEmpty || area != sampledArea || dpi != sampledDpi)
         {
             Interrupt();
             acceptedEpoch = epoch;
@@ -172,15 +177,18 @@ internal sealed class Watch : IDisposable
             Interrupt();
             return;
         }
-        bool checkMain = visibleFrame && hadSlot && Target.Kind == Kind.Main &&
-            !demo && Desktop.GetForegroundWindow() == Target.Handle;
-        if (checkMain || DateTime.UtcNow >= next)
+        bool checkMain = visibleFrame && hadSlot && Target.Kind == Kind.Main && foreground;
+        if (gainedFocus || checkMain || DateTime.UtcNow >= next)
         {
             next = DateTime.UtcNow.AddMilliseconds(380);
             using (var image = demo ? null : Desktop.Capture(Target, area))
             {
                 var frame = demo ? simulation : image;
-                if (frame == null || !ValidSession) { Interrupt(); return; }
+                if (frame == null || !ValidSession || (foreground && Desktop.GetForegroundWindow() != Target.Handle))
+                {
+                    Interrupt();
+                    return;
+                }
                 Observe(Recognizer.Encode(frame), demo ? 96 : dpi);
                 Scans++;
             }
