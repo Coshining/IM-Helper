@@ -13,6 +13,7 @@ internal sealed class Host : ApplicationContext
     private readonly EventWaitHandle stop;
     private readonly IWindowSource source;
     private readonly bool assistantOnly;
+    private readonly PairCheck pair;
     private readonly Demo demo;
     private DateTime refresh;
     private volatile bool locked;
@@ -27,7 +28,8 @@ internal sealed class Host : ApplicationContext
     internal Host(string mode, EventWaitHandle stop)
     {
         this.stop = stop;
-        assistantOnly = mode == "Assistant";
+        if (mode == "PairCheck") pair = new PairCheck();
+        assistantOnly = mode == "Assistant" || pair != null;
         if (mode == "Demo") { demo = new Demo(); source = demo; }
         else source = new Weixin();
         SystemEvents.SessionSwitch += SessionChanged;
@@ -66,7 +68,10 @@ internal sealed class Host : ApplicationContext
 
     private void Tick(object sender, EventArgs args)
     {
-        if (stop.WaitOne(0) || (demo != null && demo.IsDisposed)) { timer.Stop(); ExitThread(); return; }
+        if (stop.WaitOne(0) || (demo != null && demo.IsDisposed) || (pair != null && pair.Finished))
+        {
+            timer.Stop(); ExitThread(); return;
+        }
         if (locked)
         {
             foreach (var watch in watches.Values) watch.Interrupt();
@@ -91,7 +96,14 @@ internal sealed class Host : ApplicationContext
                 if (areas.Values.Concat(slots).Any(rect => rect.IntersectsWith(panel))) panel = Rectangle.Empty;
                 if (!panel.IsEmpty) slots.Add(panel);
             }
-            entry.Value.Tick(area, panel, demo == null ? null : demo.Frame);
+            var watch = entry.Value;
+            if (pair != null && (entry.Key != foreground || watches.Count != 1 || panel.IsEmpty))
+            {
+                watch.Interrupt();
+                continue;
+            }
+            watch.Tick(area, panel, demo == null ? null : demo.Frame);
+            if (pair != null) pair.Check(watch, panel);
         }
     }
 

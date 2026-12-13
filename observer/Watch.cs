@@ -20,6 +20,8 @@ internal sealed class Watch : IDisposable
     internal int Added { get { return timeline.Added; } }
     internal Rectangle PanelArea { get { return panel.Visible ? Desktop.Bounds(panel.Handle) : Rectangle.Empty; } }
     internal int Scans { get; private set; }
+    internal int Generation { get { return timeline.Generation; } }
+    internal string TestStatus { get; set; }
     private string status = "等待画面";
 
     internal Watch(Target target, bool demo)
@@ -101,7 +103,7 @@ internal sealed class Watch : IDisposable
                 Scans++;
             }
         }
-        if (visibleFrame) panel.Display(slot, dpi, status);
+        if (visibleFrame) panel.Display(slot, dpi, TestStatus ?? status);
         else panel.Hide();
     }
 

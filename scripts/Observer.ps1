@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Start','Stop','Test','Discover','Sample','LiveCheck','Status')][string]$Action = 'Start',
-    [ValidateSet('Demo','Assistant','Weixin')][string]$Mode = 'Demo',
+    [ValidateSet('Demo','Assistant','Weixin','PairCheck')][string]$Mode = 'Demo',
     [switch]$AllowVisibleChats
 )
 
