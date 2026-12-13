@@ -65,7 +65,7 @@ try {
         $proc.WaitForExit()
         Get-Content -LiteralPath (Join-Path $logs 'observer.log') -Encoding UTF8 -Tail 1
         if ($proc.ExitCode -ne 0) { throw 'Check failed; see logs/observer.log' }
-        Write-State 'passed'
+        Write-State 'finished'
     }
 } catch {
     Write-State "failed line=$($_.InvocationInfo.ScriptLineNumber)"
