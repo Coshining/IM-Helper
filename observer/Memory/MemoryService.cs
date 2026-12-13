@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 
 namespace IMHelper.Memory
 {
@@ -8,15 +9,41 @@ namespace IMHelper.Memory
     {
         readonly object gate = new object();
         readonly Vault vault;
+        readonly Func<DateTimeOffset> clock;
         readonly Dictionary<long, Binding> windows = new Dictionary<long, Binding>();
         readonly Dictionary<string, Archive> transient = new Dictionary<string, Archive>();
         long generation;
         bool persistent, disposed;
 
-        public MemoryService(string directory, bool enablePersistence = false)
+        public MemoryService(string directory, bool enablePersistence = false, Func<DateTimeOffset> utcNow = null)
         {
+            clock = utcNow ?? (() => DateTimeOffset.UtcNow);
             vault = new Vault(directory);
             persistent = enablePersistence;
+            try { SweepExpired(); }
+            catch { vault.Dispose(); throw; }
+        }
+
+        public int SweepExpired()
+        {
+            lock (gate)
+            {
+                EnsureOpen();
+                int changed = 0;
+                var now = clock();
+                foreach (string file in vault.Files())
+                {
+                    string key = Path.GetFileNameWithoutExtension(file);
+                    var archive = vault.Read(key);
+                    if (archive != null && archive.Purge(now))
+                    {
+                        archive.Revision = Guid.NewGuid();
+                        vault.Save(key, archive);
+                        changed++;
+                    }
+                }
+                return changed;
+            }
         }
 
         public Binding Bind(WindowRef window, ChatScope scope, string title,
@@ -109,6 +136,7 @@ namespace IMHelper.Memory
             if (!windows.TryGetValue(handle, out old)) return;
             windows.Remove(handle);
             transient.Remove(old.Key);
+            Release(old);
         }
 
         void Invalidate(string key)
@@ -132,6 +160,7 @@ namespace IMHelper.Memory
             Validate(binding);
             var data = binding.Persistent ? vault.Read(binding.Key) : transient[binding.Key];
             if (data == null) throw new InvalidOperationException("会话已删除");
+            if (data.Purge(clock())) Save(binding, data);
             return data;
         }
 

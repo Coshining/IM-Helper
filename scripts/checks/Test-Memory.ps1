@@ -80,6 +80,54 @@ static class MemoryChecks
         }
     }
 
+    static Observation Peer(string text) { return new Observation(Direction.Peer, text); }
+
+    static void Timeline(string path)
+    {
+        var time = DateTimeOffset.UtcNow;
+        var start = new Observation(Direction.Own,"已确认",time:time,precision:Precision.Minute);
+        var yes = Peer("好");
+        using (var service = new MemoryService(path,true,()=>time))
+        {
+            var one = service.Bind(first,direct,"窗口","timeline");
+            var two = service.Bind(second,direct,"窗口","timeline");
+            Check(service.Merge(one,Capture.Live,true,start,yes).NewIncoming.Length == 0,"first baseline");
+            Check(service.Merge(two,Capture.Baseline,true,start,yes).Added == 0,"shared baseline");
+            Guid lease = service.TakeOwnership(one);
+            Check(service.Owns(one,lease),"owner");
+            var next = service.Merge(one,Capture.Live,true,start,yes,yes);
+            Check(next.Added == 1 && next.NewIncoming.Length == 1 && !service.Owns(one,lease),"duplicate append");
+            Check(service.Merge(two,Capture.Live,true,yes,yes).NewIncoming.Length == 0,"double window");
+            var takeover = service.TakeOwnership(two);
+            Check(!service.Owns(one,next.Revision) && service.Owns(two,takeover),"takeover");
+            var history = service.Merge(two,Capture.History,false,Peer("早先"),start,yes);
+            Check(history.Added == 1 && !history.HasGap && history.NewIncoming.Length == 0,"page");
+            Check(service.Merge(two,Capture.History,false,Peer("早先"),start,yes).Added == 0,"rescan");
+            Check(service.Merge(two,Capture.Live,false,Peer("离底")).Added == 0,"scroll");
+            Check(service.Merge(two,Capture.Resume,true,yes,yes,Peer("新")).NewIncoming.Length == 0,"resume");
+            var view = service.ReadHistory(one);
+            Check(view.Messages.Length == 5 && view.Messages[0].Text == "早先" && view.From == time,"coverage");
+            Check(view.Messages.Count(row=>row.Text=="好") == 2,"keep two");
+            var gap = service.Merge(one,Capture.Live,true,Peer("断开"));
+            Check(gap.HasGap && gap.NewIncoming.Length == 0,"gap");
+            Reject(()=>service.TakeOwnership(two),"pause");
+            service.ConfirmCoverage(one);
+            Check(service.Merge(one,Capture.Live,true,Peer("断开"),yes).NewIncoming.Length == 0,"rebaseline");
+        }
+        using (var service = new MemoryService(path,true,()=>time))
+        {
+            var one = service.Bind(first,direct,"窗口","timeline");
+            Check(service.ReadHistory(one).Messages.Length == 7,"persisted");
+            time = time.AddDays(30);
+            Check(service.SweepExpired() == 1 && !service.ReadHistory(one).Messages.Any(),"expiry");
+            var temp = service.Bind(first,direct,"窗口");
+            service.Merge(temp,Capture.Baseline,true,yes);
+            Check(service.Merge(temp,Capture.Live,true,yes,yes).NewIncoming.Length == 0,"no temp live");
+            service.Close(temp);
+            Check(!service.ReadHistory(service.Bind(first,direct,"窗口")).Messages.Any(),"close clears");
+        }
+    }
+
     static int Main(string[] args)
     {
         try
@@ -88,6 +136,7 @@ static class MemoryChecks
             byte[] encrypted = ProtectedData.Protect(sample, null, DataProtectionScope.CurrentUser);
             Check(ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser).SequenceEqual(sample), "DPAPI");
             Identity(args[0]);
+            Timeline(args[0]);
             Console.WriteLine(count);
             return 0;
         }
