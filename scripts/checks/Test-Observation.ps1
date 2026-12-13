@@ -23,14 +23,20 @@ try {
     Report "ps=$($PSVersionTable.PSVersion) run=$run host=f108a74 qa=9af87e7 localWindow=$LocalWindow"
     $framework = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    foreach ($revision in @('f108a74','9af87e7')) {
+    foreach ($revision in @('f108a74','9af87e7','bab0981')) {
         $zip = Join-Path $out "$revision.zip"
         $paths = if ($revision -eq 'f108a74') { @('observer/Host.cs','observer/Windows/Sidebar.cs','observer/Audit.cs') } else { 'scripts/qa' }
+        if ($revision -eq 'bab0981') { $paths = 'observer/App/Ports.cs' }
         & git -C $root archive --format=zip "--output=$zip" $revision -- $paths
         if ($LASTEXITCODE) { throw 'archive' }
         [IO.Compression.ZipFile]::ExtractToDirectory($zip,$out)
     }
     $common = @((Join-Path $root 'observer/Timeline.cs'), (Join-Path $out 'observer/Windows/Sidebar.cs'))
+    $ports = [IO.File]::ReadAllText("$out/observer/App/Ports.cs")
+    $scope = $ports.Substring($ports.IndexOf('namespace IMHelper.App'),$ports.IndexOf('internal sealed class DesktopTurn')-$ports.IndexOf('namespace IMHelper.App'))
+    $identity = $ports.Substring($ports.IndexOf('internal sealed class VerifiedIdentity'),$ports.IndexOf('internal sealed class ObservedChat')-$ports.IndexOf('internal sealed class VerifiedIdentity'))
+    [IO.File]::WriteAllText("$out/Scope.cs","using System; using System.Threading;`n$scope$identity}")
+    $common += "$out/Scope.cs"
     $extra = Join-Path $root 'observer/Observation'
     if (Test-Path -LiteralPath $extra) { $common += @(Get-ChildItem $extra -Filter '*.cs' | ForEach-Object FullName) }
     $native = @('Watch','Windows/Desktop','Windows/Weixin','Windows/Recognizer','Checks/PairCheck','Checks/Demo',
