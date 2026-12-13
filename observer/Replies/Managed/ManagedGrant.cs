@@ -15,6 +15,7 @@ namespace IMHelper.Replies
     internal sealed class ManagedGrant : IDisposable
     {
         internal readonly DesktopScope Scope;
+        internal readonly ReplyOwner Owner;
         private readonly string plugin, speaker;
         private readonly IntPtr window;
         private readonly long binding;
@@ -33,6 +34,7 @@ namespace IMHelper.Replies
             TimeSpan duration)
         {
             Scope = turn.Scope;
+            Owner = new ReplyOwner(turn.Identity);
             window = turn.Window;
             plugin = turn.Identity.Plugin;
             speaker = turn.Identity.Speaker;

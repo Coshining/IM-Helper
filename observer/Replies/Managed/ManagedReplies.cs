@@ -59,10 +59,12 @@ namespace IMHelper.App
             try
             {
                 if (!ManagedGrant.Verified(turn)) return false;
-                RevokeManaged();
                 var identity = turn.Identity;
-                using (var pending = CancellationTokenSource.CreateLinkedTokenSource(turn.Scope.Stop, turn.Stop, identity.Revoked))
+                using (var activity = Track(turn))
+                using (var pending = CancellationTokenSource.CreateLinkedTokenSource(activity.Stop))
                 {
+                    pending.Token.ThrowIfCancellationRequested();
+                    RevokeManaged();
                     authorizing = pending;
                     authorizingScope = turn.Scope;
                     try
@@ -98,7 +100,7 @@ namespace IMHelper.App
             if (active == null || turn == null || turn.Scope != active.Scope) return false;
             try
             {
-                if (active.Matches(turn) && active.Service.ConfigurationCurrent(active.Configuration) &&
+                if (active.Matches(turn) && !Access(active.Owner).IsCancellationRequested && active.Service.ConfigurationCurrent(active.Configuration) &&
                     Evidence(turn) == active.Evidence && active == grant && !active.Stop.IsCancellationRequested) return true;
             }
             catch (Exception) { }
@@ -122,7 +124,8 @@ namespace IMHelper.App
             if (!active.Start(turn)) return ReplyDisplay.Empty("重复、旧轮次、并发或已达到托管额度。");
             try
             {
-                using (var pending = CancellationTokenSource.CreateLinkedTokenSource(active.Stop, turn.Stop, turn.Identity.Revoked))
+                using (var activity = Track(turn))
+                using (var pending = CancellationTokenSource.CreateLinkedTokenSource(active.Stop, activity.Stop))
                 {
                     var remaining = TimeSpan.FromSeconds(15) - elapsed.Elapsed;
                     if (remaining <= TimeSpan.Zero) return ReplyDisplay.Empty(ReplyDisplay.Reason(ReplyStatus.Timeout));

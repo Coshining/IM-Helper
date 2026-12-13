@@ -79,17 +79,18 @@ namespace IMHelper.App
                 var control = owner as Control;
                 if (owner == null || (control != null && (control.IsDisposed || control.Disposing)))
                     return ReplyDisplay.Empty("侧栏已关闭。");
-                using (var pending = CancellationTokenSource.CreateLinkedTokenSource(turn.Scope.Stop, turn.Stop, identity.Revoked))
+                using (var pending = Track(turn))
                 {
                     EventHandler closed = delegate { pending.Cancel(); };
                     if (control != null) control.Disposed += closed;
                     try
                     {
+                        var stop = pending.Stop;
+                        stop.ThrowIfCancellationRequested();
                         var service = create(identity.Account);
                         var context = Context(turn, tone);
                         var plan = service.Preview(context);
                         if (plan.Status != ReplyStatus.Ready) return ReplyDisplay.Empty(ReplyDisplay.Reason(plan.Status));
-                        var stop = pending.Token;
                         Func<bool> current = () => !stop.IsCancellationRequested && !plan.Revoked.IsCancellationRequested &&
                             turn.Identity == identity && turn.Verified;
                         if (!current()) return ReplyDisplay.Empty(ReplyDisplay.Reason(ReplyStatus.Stale));
