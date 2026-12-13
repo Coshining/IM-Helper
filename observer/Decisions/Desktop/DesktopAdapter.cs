@@ -122,7 +122,13 @@ namespace IMHelper.App
         public string BlockReason(DesktopTurn turn, DesktopAction action)
         {
             if (turn == null || !Enum.IsDefined(typeof(DesktopAction), action)) return "没有可用会话";
-            if (action == DesktopAction.TakeOver && turn == current) return null;
+            if (turn != current) return "旧操作已失效，请核对当前会话";
+            if (action == DesktopAction.TakeOver) return null;
+            return CheckTurn(turn, action);
+        }
+
+        private string CheckTurn(DesktopTurn turn, DesktopAction action)
+        {
             try
             {
                 var check = Inspect(turn);
@@ -144,7 +150,7 @@ namespace IMHelper.App
         {
             try
             {
-                if (turn == null || verify == null || !verify() || BlockReason(turn, DesktopAction.TakeOver) != null)
+                if (turn == null || verify == null || !verify() || CheckTurn(turn, DesktopAction.TakeOver) != null)
                 {
                     if (current != null && (turn == current || current.Stop.IsCancellationRequested)) Invalidate(current);
                     return;

@@ -62,6 +62,36 @@ namespace IMHelper.Decisions.Checks
                 adapter.Pause();
             }
             ParallelWindows(directory, clock, modules);
+            StaleApproval(directory, clock, modules);
+        }
+
+        private static void StaleApproval(string directory, Clock clock, DesktopModules modules)
+        {
+            var root = Path.Combine(directory, "stale");
+            var router = new DecisionRouter(modules, root, clock);
+            var scope = new DesktopScope("offline", "alpha", false, true, CancellationToken.None);
+            Func<bool> valid = () => true;
+            var baseline = Sample(scope, 1, "你好");
+            router.Incoming(baseline, valid, null);
+            router.ExecuteAsync(baseline, DesktopAction.Manage, "", valid).Wait();
+            var old = Sample(scope, 2, "帮我锁定周六的名额，订金能退吧？");
+            clock.Advance(1);
+            router.Incoming(old, valid, null);
+            var adapter = router.For(scope);
+            Expect(adapter.Resolve(adapter.Items()[0], Choice.Defer), "旧事项暂缓");
+            var latest = Sample(scope, 3, "那价格还能再便宜一点吗？");
+            clock.Advance(1);
+            router.Incoming(latest, valid, null);
+            var pending = adapter.Items()[0];
+            router.ExecuteAsync(old, DesktopAction.Approve, "我先核实一下留位和退款规则", valid).Wait();
+            Expect(adapter.Items().Length == 1 && adapter.Items()[0].Revision == pending.Revision &&
+                adapter.Items()[0].Trigger.Contains("便宜"), "T07.staleApproval");
+            clock.Advance(3600); adapter.Pulse();
+            Expect(adapter.Items().Length == 1 && adapter.Items()[0].Reminded, "T07.noTimeoutRelease");
+            router.Pause();
+            using (var restored = new DecisionEngine(Path.Combine(root, "demo"), scope.Account, clock))
+                Expect(restored.History(scope.Contact).Length == 0 && restored.Inbox().Length == 1 &&
+                    restored.Inbox()[0].Trigger.Contains("便宜"), "T19.inboxRestored");
         }
 
         private static void ParallelWindows(string directory, Clock clock, DesktopModules modules)

@@ -36,7 +36,6 @@ namespace IMHelper.App
                     Invalidate(turn);
                     return "已接管，不再托管。已经执行的操作不能撤回。";
                 }
-                if (current != turn) Incoming(turn, verify, null);
                 if (turn != current || verify == null || !verify() || !Live(turn)) return "对象已变化，请重新核对";
                 recheck = verify;
                 var target = context.Target;
