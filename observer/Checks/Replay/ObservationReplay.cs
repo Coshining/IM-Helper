@@ -1,23 +1,13 @@
 #if OBSERVATION_REPLAY
 using System;
 using System.Drawing;
-using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 
-internal sealed class WindowLifetime : IDisposable
-{
-    private readonly Target target;
-    internal WindowLifetime(Target target) { this.target = target; }
-    internal static bool SameProcess(Target current) { return Desktop.Layers.Any(layer => layer.Target == current); }
-    internal bool Active { get { return SameProcess(target); } }
-    public void Dispose() { }
-}
-
 internal static class ObservationReplay
 {
-    internal static Action OnResolve = delegate { };
+    internal static Action OnResolve = WindowLifetime.Deliver;
     private static readonly FieldInfo Pending = typeof(Watch).GetField("pending", BindingFlags.Instance | BindingFlags.NonPublic);
     private static void Require(bool condition, string label)
     {
@@ -133,6 +123,7 @@ internal static class ObservationReplay
                 "action.interruptSupersededTask");
             var replaced = new Surface(1, Kind.Main, "Weixin", surface.Area, 3);
             Desktop.Layers[0] = replaced;
+            WindowLifetime.Deliver();
             Require(!watch.CanReuse(replaced.Target) && watch.Preview == null, "window.recycledRejected");
             using (var next = new Watch(replaced.Target, false))
             {
