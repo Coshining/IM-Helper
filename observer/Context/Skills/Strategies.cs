@@ -44,11 +44,13 @@ namespace IMHelper.Context
 
         internal void Select(string digest, bool accountDefault = false)
         {
-            if (!string.IsNullOrEmpty(digest) && !List().Any(item => item.Digest == digest))
+            var available = store.Read(state => state);
+            if (!string.IsNullOrEmpty(digest) && !available.Installed.Any(item => item.Digest == digest))
                 throw new ContextError("未找到指定版本。");
+            var inherited = accountDefault ? null : available.Active.SingleOrDefault(item => item.Scope == "");
             Edit(accountDefault, setting => {
                 if (setting.Digest == digest) return false;
-                setting.Previous = setting.Digest;
+                setting.Previous = setting.Digest ?? (inherited == null ? null : inherited.Digest);
                 setting.Digest = digest;
                 return true;
             });

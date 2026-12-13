@@ -41,6 +41,13 @@ namespace IMHelper.Context
             var bound = new Strategies(root, owner.Account, owner.Address, session);
             bound.Select(sales.Digest);
             Require(session.Read().Strategy.Digest == sales.Digest, "private-skill");
+            bound.Rollback();
+            Require(bound.Resolve().Digest == general.Digest, "inherited-rollback");
+            var inherited = new Strategies(root, "A", "inherited");
+            inherited.Select(bad.Digest);
+            Reject(() => Trial.Run(inherited.Resolve(), "来信"));
+            inherited.Rollback();
+            Require(inherited.Resolve().Digest == general.Digest, "inherited-broken-rollback");
             Require(new Strategies(root, owner.Account, owner.Address, new SessionStore(root,
                 new SessionOwner("other", "A", "1", false, false))).Resolve().Digest == general.Digest, "plugin-isolation");
             using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Update))
