@@ -59,7 +59,7 @@ internal static partial class Checks
     [STAThread]
     private static int Main()
     {
-        try { Proof(); Submissions(); Window(); return 0; }
+        try { Proof(); Submissions(); Discovery(); Window(); return 0; }
         catch (Exception failure) { Console.WriteLine("failed: " + failure.GetType().Name + " " + failure.StackTrace); return 1; }
     }
 }
