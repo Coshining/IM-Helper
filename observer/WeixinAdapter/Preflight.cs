@@ -83,8 +83,20 @@ namespace IMHelper.WeixinDevice
 
         internal string Inspect(DesktopScope scope, AutomationElement root, Func<bool> valid)
         {
-            if (!valid() || !profile.Identity(scope, root))
-                return "拒绝：缺少已校准的账号及联系人唯一标识，或标识不符。未读取草稿、气泡或消息正文。";
+            if (!valid() || scope.Synthetic || scope.Stop.IsCancellationRequested || scope.Group ||
+                scope.Contact != "文件传输助手" || root == null) return "拒绝：授权、范围或窗口已变化。";
+            if (!profile.Identity(scope, root))
+            {
+                var input = new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, "chat_input_field"));
+                var listType = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.List);
+                int inputs = root.FindAll(TreeScope.Descendants, input).Count;
+                if (!valid()) return "拒绝：前台窗口或授权已变化。";
+                int lists = root.FindAll(TreeScope.Descendants, listType).Count;
+                if (!valid()) return "拒绝：前台窗口或授权已变化。";
+                return "拒绝：缺少已校准的账号及联系人唯一标识，或标识不符。已知输入控件 " + inputs +
+                    " 个，列表控件 " + lists + " 个（不代表可用）。未读取草稿、气泡或消息正文。";
+            }
             var editor = new Editor(root);
             if (!valid() || editor.Id == null || editor.Value != String.Empty) return "拒绝：输入框或发送按钮不唯一、已有草稿或无法回读。";
             if (!editor.NoComposition() || profile.NoIntervention == null || !profile.NoIntervention())
