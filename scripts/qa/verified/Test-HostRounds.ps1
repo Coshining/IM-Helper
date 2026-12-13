@@ -1,17 +1,22 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([ValidateSet('db5ebb3','358587e','9aba145')][string]$Revision = 'db5ebb3')
+param([ValidateSet('db5ebb3','358587e','9aba145','4cfe9ad')][string]$Revision = 'db5ebb3')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-$commit = 'db5ebb336f7221375ea7441d2416456134072d32'
+$commit = @{
+    'db5ebb3' = 'db5ebb336f7221375ea7441d2416456134072d32'
+    '358587e' = '358587ead331de1fd35983b677608f8345e301ea'
+    '9aba145' = '9aba1453b807ef02d151aa7f37dfb17491a5a15f'
+    '4cfe9ad' = '4cfe9ad0d85c493983fd37eae1fe64dc65c9c733'
+}[$Revision]
+$titles = $Revision -in @('9aba145','4cfe9ad')
 $options = @('/define:IMHELPER_APP')
+if ($Revision -eq '4cfe9ad') { $options += '/define:FROZEN_CANDIDATE' }
 if ($Revision -ne 'db5ebb3') {
-    $commit = '358587ead331de1fd35983b677608f8345e301ea'
     $options += '/define:CONTINUITY'
 }
-if ($Revision -eq '9aba145') {
-    $commit = '9aba1453b807ef02d151aa7f37dfb17491a5a15f'
+if ($titles) {
     $options += '/define:TITLE'
 }
 $run = '{0:yyyyMMdd-HHmmss-fff}-{1}' -f [DateTime]::Now, $PID
@@ -41,7 +46,7 @@ try {
             'Memory/Profile','Memory/Vault','Memory/Desktop/DesktopArchive','Memory/Desktop/MemoryBridge')
     }
     $partial = @('App/DesktopHost','App/ReplyPane','Decisions/Desktop/DesktopAdapter','Decisions/Desktop/DecisionRouter')
-    if ($Revision -eq '9aba145') { $partial += 'Memory/Desktop/DesktopAdapter' }
+    if ($titles) { $partial += 'Memory/Desktop/DesktopAdapter' }
     $paths = @(($whole + $partial) | ForEach-Object { "observer/$_.cs" })
     $zip = Join-Path $out 'source.zip'
     & git -C $root archive --format=zip "--output=$zip" $commit -- @paths
@@ -66,7 +71,7 @@ try {
     $files += @('HostMethods.cs','Router.cs') | ForEach-Object { Join-Path $out $_ }
     $files += @('HostFixtures.cs','HostRounds.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
     if ($Revision -ne 'db5ebb3') { $files += Join-Path $PSScriptRoot 'Continuity.cs' }
-    if ($Revision -eq '9aba145') {
+    if ($titles) {
         $wire = Source 'Memory/Desktop/DesktopAdapter'
         $register = Slice $wire 'partial void RegisterMemory()' 'private void WireMemory('
         $panel = Slice $wire 'Pages.Add(' 'Observed += bridge.Observe;'

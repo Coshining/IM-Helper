@@ -67,6 +67,9 @@ namespace IMHelper.App
     }
     internal sealed partial class DesktopHost : IDisposable
     {
+#if FROZEN_CANDIDATE
+        private readonly Shell frozen = null;
+#endif
 #if CONTINUITY
         private readonly Shell picker = new Shell(), selection = null;
         private void Pause() { throw new NotSupportedException(); }
