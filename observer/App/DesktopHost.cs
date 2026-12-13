@@ -6,7 +6,7 @@ using Microsoft.Win32;
 
 namespace IMHelper.App
 {
-    internal sealed class DesktopHost : ApplicationContext
+    internal sealed partial class DesktopHost : ApplicationContext
     {
         internal readonly ConsoleWindow Console;
         internal readonly ReplyPane Pane;
@@ -32,6 +32,7 @@ namespace IMHelper.App
         internal DesktopHost(EventWaitHandle stop, DesktopModules modules, bool test = false)
         {
             this.stop = stop; this.modules = modules;
+            this.testing = test;
             Console = new ConsoleWindow(modules);
             Pane = new ReplyPane(modules) { Dock = DockStyle.Fill };
             Console.Session.Controls.Add(Pane); Pane.BringToFront();
@@ -58,6 +59,7 @@ namespace IMHelper.App
                 tray = new NotifyIcon { Text = "IM-Helper · 未启用", Icon = SystemIcons.Application, ContextMenuStrip = Menu, Visible = true };
                 tray.DoubleClick += delegate { Show(); };
                 SystemEvents.SessionSwitch += SessionChanged;
+                SystemEvents.PowerModeChanged += PowerChanged;
                 poll.Tick += delegate {
                     if (stop.WaitOne(0)) { Quit(); return; }
                     if (polling || locked) return;
@@ -116,7 +118,7 @@ namespace IMHelper.App
 
         private void Start()
         {
-            if (locked || session != null) return;
+            if (locked || session != null || processingPrivacy || exiting) return;
             int mode = Console.Mode.SelectedIndex;
             string account = Console.Account.Text.Trim(), contact = Console.Contact.Text.Trim();
             if (mode > 0 && (account.Length == 0 || contact.Length == 0))
@@ -137,6 +139,7 @@ namespace IMHelper.App
                 Console.Status.Text = "15 秒内在目标独立窗按 Ctrl + Alt + F8，点全部暂停可取消。";
                 return;
             }
+            if (mode != 0 && contact != "文件传输助手" && !testing && !EnsurePrivacy()) return;
             ActivateScope(IntPtr.Zero);
         }
 
@@ -168,6 +171,7 @@ namespace IMHelper.App
             scope = mode == 0 ? new DesktopScope("演练账号", "小林", false, true, session.Token) :
                 new DesktopScope(Console.Account.Text.Trim(), Console.Contact.Text.Trim(), Console.Group.Checked, false,
                     session.Token, handle, selection == null ? null : selection.Proof);
+            if (privacy != null && DiagnosticPage.Allowed(scope)) Protect(scope);
             Console.Bind(scope);
             if (mode == 0) { sample = -1; Sample(false); }
             if (mode >= 2)
@@ -207,6 +211,8 @@ namespace IMHelper.App
 
         internal void Poll()
         {
+            if (!testing && privacy != null && !privacyFailed && !processingPrivacy &&
+                (scope == null || DiagnosticPage.Allowed(scope)) && DateTime.UtcNow >= privacyDue) RecoverPrivacy();
             picker.Expire();
             if ((frozen != null && !frozen.Valid) || (selection != null && !selection.Valid))
             {
@@ -255,10 +261,10 @@ namespace IMHelper.App
                 previous.Round < next.Round;
         }
 
-        private static void StopPart(Action release)
+        private void StopPart(Action release)
         {
             try { release(); }
-            catch (Exception error) { Audit.Write("desktop_cleanup_failed type=" + error.GetType().Name); }
+            catch (Exception error) { releaseFailed = true; Audit.Write("desktop_cleanup_failed type=" + error.GetType().Name); }
         }
 
         private void Pause()
@@ -270,6 +276,7 @@ namespace IMHelper.App
             active = revoked = null;
             follow.Embed();
             if (session != null) StopPart(session.Cancel);
+            if (scope != null) scope.RequestPrivacyCleanup = null;
             StopPart(() => Pane.Reset(false));
             if (modules.Actions != null) StopPart(modules.Actions.Pause);
             if (observer != null) StopPart(observer.Dispose);
@@ -285,6 +292,7 @@ namespace IMHelper.App
         private void Quit()
         {
             if (exiting) return;
+            if (processingPrivacy) { if (!quitPending) Pause(); quitPending = true; return; }
             exiting = true; poll.Stop(); Pause(); ExitThread();
         }
 
@@ -293,9 +301,10 @@ namespace IMHelper.App
             if (disposing && !Console.IsDisposed)
             {
                 modules.ContextInvalidated -= InvalidateContext;
-                if (tray != null) SystemEvents.SessionSwitch -= SessionChanged;
+                if (tray != null) { SystemEvents.SessionSwitch -= SessionChanged; SystemEvents.PowerModeChanged -= PowerChanged; }
                 poll.Dispose();
                 if (!exiting) Pause();
+                if (privacy != null) privacy.Dispose();
                 if (tray != null) tray.Dispose();
                 follow.Dispose(); Console.Dispose(); Menu.Dispose();
             }
