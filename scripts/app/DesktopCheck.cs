@@ -305,6 +305,8 @@ internal static class DesktopCheck
                 !pane.Commands[DesktopAction.Approve].Enabled, "late");
             fixture.Advance(2); host.Poll();
             Require(pane.Current != null && pane.Body.Text != "stale", "successor");
+            pane.Body.Text = "离线复验正文";
+            Require(pane.Commands[DesktopAction.Confirm].Enabled, "ready-before-recheck");
             fixture.Active = false; pane.Commands[DesktopAction.Confirm].PerformClick();
             Require(pane.Current == null && !pane.Copy.Enabled, "recheck");
             host.Menu.Items[1].PerformClick();
