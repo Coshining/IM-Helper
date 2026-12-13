@@ -42,12 +42,65 @@ internal static class ObservationReplay
             Tick(watch, main);
             Desktop.Foreground = main.Target.Handle;
             Tick(watch, main);
-            Require(previous != null && !watch.Revalidate(generation, previous) && watch.Generation > generation,
+            Require(previous != null && !watch.RevalidatePreview(generation, previous) && watch.Generation > generation,
                 "focus.rejectUnattendedRoundTrip");
             if (watch.Preview == null) Finish(watch, main);
             Require(watch.Preview != null && watch.Added == 0, "focus.restoreBaseline");
         }
         Desktop.Layers.Remove(other);
+    }
+
+    private static void MissingNotification(Surface main)
+    {
+        using (var watch = new Watch(main.Target, false))
+        {
+            Tick(watch, main);
+            Finish(watch, main);
+            var view = watch.Preview;
+            int generation = watch.Generation;
+            Require(watch.RevalidatePreview(generation, view) && !watch.Revalidate(generation, view),
+                "window.stableUnverifiedPreviewOnly");
+            var replacement = new Surface(1, Kind.Main, "Weixin", main.Area, main.Frame);
+            Desktop.Layers[0] = replacement;
+            int events = WindowLifetime.DestroyCount;
+            bool accepted = watch.Revalidate(generation, view);
+            Require(!accepted && view != null && watch.Preview == view && events == WindowLifetime.DestroyCount,
+                "window.missingNotificationPreviewOnly");
+            WindowLifetime.Deliver();
+            Require(!watch.CanReuse(replacement.Target) && watch.Preview == null, "window.lateNotification");
+        }
+        Desktop.Layers[0] = main;
+    }
+
+    private sealed class SyntheticBinding : IObservationBinding
+    {
+        internal Surface Source;
+        internal Snapshot View;
+        internal int Generation;
+        public bool Revoked { get; set; }
+        public bool IsCurrent(Target target, int generation, Snapshot snapshot)
+        {
+            return !Revoked && Desktop.Layers.Contains(Source) && target == Source.Target &&
+                generation == Generation && snapshot == View;
+        }
+    }
+
+    private static void BindingRevocation(Surface main)
+    {
+        var binding = new SyntheticBinding { Source = main };
+        using (var watch = new Watch(main.Target, false, binding))
+        {
+            Tick(watch, main);
+            Finish(watch, main);
+            binding.View = watch.Preview;
+            binding.Generation = watch.Generation;
+            Require(watch.Revalidate(binding.Generation, binding.View), "window.syntheticBinding");
+            int resolutions = 0;
+            OnResolve = delegate { if (++resolutions == 2) binding.Revoked = true; };
+            Require(!watch.Revalidate(binding.Generation, binding.View) && watch.Preview == null,
+                "window.revokedDuringCheck");
+            OnResolve = delegate { };
+        }
     }
 
     [STAThread]
@@ -69,6 +122,9 @@ internal static class ObservationReplay
         Recognizer.Frames[2] = ReadOnlyChecks.View("A", "x", "x");
         Recognizer.Frames[3] = ReadOnlyChecks.View("B", "y");
         FocusRoundTrip(surface);
+        OnResolve = delegate { };
+        MissingNotification(surface);
+        BindingRevocation(surface);
         foreach (var kind in new[] { Weixin.Classify("mmui::ChatSingleWindow", "A"), Weixin.Classify(qt, "A", true, true) })
         {
             var chat = new Surface(2, kind, "A", surface.Area, 1);
@@ -78,7 +134,7 @@ internal static class ObservationReplay
             {
                 Tick(independent, chat);
                 Finish(independent, chat);
-                Require(independent.Preview != null && independent.Revalidate(independent.Generation, independent.Preview),
+                Require(independent.Preview != null && independent.RevalidatePreview(independent.Generation, independent.Preview),
                     "role.independentPreview");
             }
         }
@@ -92,7 +148,7 @@ internal static class ObservationReplay
             int generation = watch.Generation;
             int resolutions = 0;
             OnResolve = delegate { if (++resolutions == 2) surface.Frame = 2; };
-            bool accepted = watch.Revalidate(generation, old);
+            bool accepted = watch.RevalidatePreview(generation, old);
             OnResolve = delegate { };
             Require(resolutions == 2 && !accepted && watch.Preview == null, "action.finalDispatchChange");
             surface.Frame = 1;
@@ -101,20 +157,20 @@ internal static class ObservationReplay
             old = watch.Preview;
             generation = watch.Generation;
             int reads = surface.Reads;
-            Require(watch.Revalidate(generation, old) && surface.Reads - reads == 2, "action.freshCapture");
-            Require(!watch.Revalidate(generation + 1, old), "action.staleGeneration");
+            Require(watch.RevalidatePreview(generation, old) && surface.Reads - reads == 2, "action.freshCapture");
+            Require(!watch.RevalidatePreview(generation + 1, old), "action.staleGeneration");
             surface.Frame = 2;
             Tick(watch, surface);
             Finish(watch, surface);
-            Require(!watch.Revalidate(generation, old) && watch.Preview != null, "action.oldSnapshot");
+            Require(!watch.RevalidatePreview(generation, old) && watch.Preview != null, "action.oldSnapshot");
             surface.Frame = 3;
-            Require(!watch.Revalidate(generation, watch.Preview) && watch.Preview == null, "action.betweenTicks");
+            Require(!watch.RevalidatePreview(generation, watch.Preview) && watch.Preview == null, "action.betweenTicks");
             Tick(watch, surface);
             Finish(watch, surface);
             var beforeLock = watch.Preview;
             SystemEvents.Change(SessionSwitchReason.SessionLock);
             SystemEvents.Change(SessionSwitchReason.SessionUnlock);
-            Require(beforeLock != null && !watch.Revalidate(watch.Generation, beforeLock), "action.lockBetweenTicks");
+            Require(beforeLock != null && !watch.RevalidatePreview(watch.Generation, beforeLock), "action.lockBetweenTicks");
             Tick(watch, surface);
             Finish(watch, surface);
             var pending = new TaskCompletionSource<Snapshot>();

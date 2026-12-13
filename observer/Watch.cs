@@ -5,6 +5,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 
+internal interface IObservationBinding
+{
+    bool Revoked { get; }
+    bool IsCurrent(Target target, int generation, Snapshot snapshot);
+}
+
 internal sealed class Watch : IDisposable
 {
     internal readonly Target Target;
@@ -12,6 +18,7 @@ internal sealed class Watch : IDisposable
     private readonly Sidebar panel;
     private readonly bool demo;
     private readonly WindowLifetime lifetime;
+    private readonly IObservationBinding binding;
     private Recognizer reader;
     private Task<Snapshot> pending;
     private byte[] last;
@@ -36,10 +43,11 @@ internal sealed class Watch : IDisposable
     internal string TestStatus { get; set; }
     private string status = "等待画面";
 
-    internal Watch(Target target, bool demo)
+    internal Watch(Target target, bool demo, IObservationBinding binding = null)
     {
         Target = target;
         this.demo = demo;
+        this.binding = binding;
         if (!demo) lifetime = new WindowLifetime(target);
         panel = new Sidebar(timeline, demo ? "模拟数据" : "本机 OCR");
         SystemEvents.SessionSwitch += SessionChanged;
@@ -71,14 +79,27 @@ internal sealed class Watch : IDisposable
 
     internal bool Revalidate(int expectedGeneration, Snapshot expected)
     {
+        return Validate(expectedGeneration, expected, true);
+    }
+
+    internal bool RevalidatePreview(int expectedGeneration, Snapshot expected)
+    {
+        return Validate(expectedGeneration, expected, false);
+    }
+
+    private bool Validate(int expectedGeneration, Snapshot expected, bool requireBinding)
+    {
         if (expected == null || !ReferenceEquals(expected, Preview) || expectedGeneration != Generation ||
             demo || !panel.Visible || pending != null || validating || panel.InvokeRequired) return false;
         validating = true;
         try
         {
             var source = new Weixin(Target);
+            var proof = requireBinding ? binding : null;
             if (CheckFrame(source, expectedGeneration, expected) &&
-                CheckFrame(source, expectedGeneration, expected)) return true;
+                (proof == null || (!proof.Revoked && proof.IsCurrent(Target, expectedGeneration, expected))) &&
+                CheckFrame(source, expectedGeneration, expected) && (proof == null || !proof.Revoked))
+                return !requireBinding || proof != null;
         }
         catch (System.ComponentModel.Win32Exception) { }
         catch (InvalidOperationException) { }
