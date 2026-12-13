@@ -87,6 +87,7 @@ static partial class Checks
             Reports(args[0]);
             Manual();
             Windows();
+            Cleanup(Path.Combine(args[0], "privacy"));
             Console.WriteLine(count);
             return 0;
         }
