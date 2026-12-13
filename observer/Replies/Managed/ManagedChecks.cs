@@ -19,6 +19,7 @@ namespace IMHelper.Replies.Checks
         private bool allowed;
         private string version = "v1", payload;
         private Action respond;
+        private TaskCompletionSource<byte[]> delayed;
         private readonly int ui = Thread.CurrentThread.ManagedThreadId;
 
         public static int Run(string directory)
@@ -51,8 +52,14 @@ namespace IMHelper.Replies.Checks
 
         private static T Wait<T>(Task<T> task)
         {
+            var context = SynchronizationContext.Current;
             var watch = Stopwatch.StartNew();
-            while (!task.IsCompleted && watch.ElapsedMilliseconds < 3500) { Application.DoEvents(); Thread.Sleep(5); }
+            while (!task.IsCompleted && watch.ElapsedMilliseconds < 3500)
+            {
+                Application.DoEvents();
+                SynchronizationContext.SetSynchronizationContext(context);
+                Thread.Sleep(5);
+            }
             if (!task.IsCompleted) throw new TimeoutException();
             return task.GetAwaiter().GetResult();
         }
@@ -61,6 +68,7 @@ namespace IMHelper.Replies.Checks
         {
             Interlocked.Increment(ref requests);
             payload = Encoding.UTF8.GetString(body);
+            if (delayed != null) return delayed.Task;
             if (respond != null) respond();
             const string answer = @"{""candidates"":[{""body"":""您好呀！"",""tone"":""简短""},{""body"":""嗨！"",""tone"":""随和""}],
                 ""recommended"":1,""judgment"":""问候"",""basis"":""来信"",""citations"":[],""risk"":""无"",""decision"":""review"",""next"":""核对""}";
@@ -146,6 +154,21 @@ namespace IMHelper.Replies.Checks
             settings.DailyLimitYuan = 0;
             store.Configure(settings, "changed-mock");
             Assert(!Wait(adapter.AuthorizeManagedAsync(initial, owner)) && requests == 2, "budget");
+            settings.DailyLimitYuan = 10;
+            store.Configure(settings, "fake-only");
+            Assert(Wait(adapter.AuthorizeManagedAsync(initial, owner)), "rate-grant");
+            var rateFirst = Wait(adapter.GenerateManagedAsync(next));
+            Assert(rateFirst.First.Length > 0, "rate-first:" + rateFirst.Risk);
+            var rateSecond = Wait(adapter.GenerateManagedAsync(Turn(3, "您好")));
+            Assert(rateSecond.First.Length > 0, "rate-second:" + rateSecond.Risk);
+            Assert(Wait(adapter.GenerateManagedAsync(Turn(4, "您好"))).First == "" && requests == 4, "rate");
+            Assert(Wait(adapter.AuthorizeManagedAsync(Turn(4, "您好"), owner)), "in-flight-grant");
+            delayed = new TaskCompletionSource<byte[]>();
+            var pending = adapter.GenerateManagedAsync(Turn(5, "你好"));
+            Assert(SpinWait.SpinUntil(() => Volatile.Read(ref requests) == 5, 2000), "dispatched");
+            adapter.RevokeManaged();
+            Assert(Wait(pending).First == "" && !adapter.IsManagedCurrent(next), "revoked-in-flight");
+            delayed.SetResult(new byte[0]);
         }
     }
 }
