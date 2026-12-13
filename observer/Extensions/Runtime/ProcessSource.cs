@@ -32,8 +32,10 @@ namespace IMHelper.Extensions
         private readonly StreamReader output;
         private readonly CancellationTokenRegistration cancellation;
         private int counter, closed;
+        private readonly FrameVerifier verifier;
+        private readonly CancellationTokenSource disconnected = new CancellationTokenSource();
 
-        internal ProcessSource(Package package, string[] grants, CancellationToken stop)
+        internal ProcessSource(Package package, string[] grants, CancellationToken stop, Publisher trusted)
         {
             child.StartInfo = new ProcessStartInfo(package.Executable) { WorkingDirectory = package.Folder,
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
@@ -47,6 +49,8 @@ namespace IMHelper.Extensions
                     child.Start();
                 }
                 cancellation = stop.Register(Abort);
+                child.Exited += delegate { disconnected.Cancel(); };
+                child.EnableRaisingEvents = true;
                 child.StandardError.BaseStream.CopyToAsync(Stream.Null);
                 input = new StreamWriter(child.StandardInput.BaseStream, Codec.Utf8) { AutoFlush = true, NewLine = "\n" };
                 output = new StreamReader(child.StandardOutput.BaseStream, Codec.Utf8, false);
@@ -54,6 +58,11 @@ namespace IMHelper.Extensions
                 Version target;
                 if (ready.reason != "" || !ready.capabilities.Contains("observe") || !Version.TryParse(ready.targetVersion, out target) ||
                     target < package.Lowest || target > package.Highest) throw new InvalidDataException("initialize.compatibility");
+                if (trusted != null)
+                {
+                    if (!grants.Contains("attest") || !ready.capabilities.Contains("attest")) throw new InvalidDataException("attest.grant");
+                    verifier = new FrameVerifier(trusted, order.Instance, disconnected.Token);
+                }
             }
             catch { Abort(); Dispose(); throw; }
         }
@@ -99,7 +108,9 @@ namespace IMHelper.Extensions
                     foreach (var window in windows.items.Where(item => item.visible))
                     {
                         if (order.Dirty) break;
-                        var chat = (Chat)Call("chat.snapshot", window.binding);
+                        var proof = verifier == null ? null : verifier.Read(window.binding,
+                            challenge => (Attestation)Call("chat.attest", challenge));
+                        var chat = proof == null ? (Chat)Call("chat.snapshot", window.binding) : proof.Chat;
                         Chat previous;
                         if (baseline.TryGetValue(window.binding.window, out previous))
                         {
@@ -110,7 +121,7 @@ namespace IMHelper.Extensions
                         }
                         else chat.phase = "initial";
                         if (order.Recovery) chat.phase = "recovery";
-                        items.Add(new Observation(window, chat));
+                        items.Add(new Observation(window, chat, proof));
                     }
                     if (order.Dirty) continue;
                     stop.ThrowIfCancellationRequested();
@@ -127,6 +138,7 @@ namespace IMHelper.Extensions
         private void Abort()
         {
             if (Interlocked.Exchange(ref closed, 1) != 0) return;
+            disconnected.Cancel();
             try { if (!child.HasExited) child.Kill(); }
             catch (InvalidOperationException) { }
             catch (System.ComponentModel.Win32Exception) { }

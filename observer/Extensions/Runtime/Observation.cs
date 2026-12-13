@@ -13,12 +13,13 @@ namespace IMHelper.Extensions
     {
         internal readonly WindowInfo Window;
         internal readonly Chat Chat;
-        internal Observation(WindowInfo window, Chat chat)
+        internal readonly VerifiedFrame Proof;
+        internal Observation(WindowInfo window, Chat chat, VerifiedFrame proof = null)
         {
             Preview.Validate(chat);
             if (window.binding.window != chat.binding.window || window.binding.generation != chat.binding.generation)
                 throw new InvalidDataException("result.binding");
-            Window = window; Chat = chat;
+            Window = window; Chat = chat; Proof = proof;
         }
     }
 
@@ -103,14 +104,18 @@ namespace IMHelper.Extensions
 
     internal static class ObservationFactory
     {
-        internal static IObservationSource Start(Package reviewed, string approvedDigest, string[] permissions, CancellationToken stop)
+        internal static IObservationSource Start(Package reviewed, string approvedDigest, string[] permissions, CancellationToken stop,
+            Publisher trusted = null)
         {
             stop.ThrowIfCancellationRequested();
             var package = new Package(reviewed.Folder);
-            var grants = package.Grant(approvedDigest, permissions, package.Capabilities, new[] { "observe" });
+            if (trusted != null && (trusted.Digest != package.Digest || !package.Capabilities.Contains("attest")))
+                throw new InvalidDataException("attest.package");
+            var policy = trusted == null ? new[] { "observe" } : new[] { "observe", "attest" };
+            var grants = package.Grant(approvedDigest, permissions, package.Capabilities, policy);
             if (package.Digest != reviewed.Digest || !grants.Contains("observe") || package.Permissions.Except(new[] { "read" }).Any())
                 throw new InvalidDataException("policy.readOnly");
-            if (package.IsProgram) return new ProcessSource(package, grants, stop);
+            if (package.IsProgram) return new ProcessSource(package, grants, stop, trusted);
             return new StandardControls(package);
         }
     }
