@@ -25,6 +25,17 @@ function Export-Commit([string]$hash, [string[]]$files) {
 }
 
 function Source([string]$file) { [IO.File]::ReadAllText((Join-Path $out $file)) }
+function Assert-Offline([string[]]$sources) {
+    $forbidden = 'DllImport|CopyFromScreen|Process\.(Start\b|GetProcessById)|GetProcessesByName|AutomationElement|System\.Windows\.Forms\.Timer|System\.Windows\.Automation|PeekMessage|GetLastInputInfo'
+    foreach ($file in $sources) {
+        $hit = Select-String -LiteralPath $file -Encoding UTF8 -Pattern $forbidden | Select-Object -First 1
+        if ($hit) {
+            Report "blocked=$($hit.Filename):$($hit.LineNumber) dependency=$($hit.Matches[0].Value)"
+            throw 'Unexpected native dependency'
+        }
+    }
+    Report "offline_checked=$($sources.Count)"
+}
 function Section([string]$text, [string]$start, [string]$end) {
     $offset = $text.IndexOf($start, [StringComparison]::Ordinal)
     $limit = $text.IndexOf($end, [StringComparison]::Ordinal)
@@ -60,6 +71,14 @@ try {
         $discover = Section (Source 'observer/Windows/Weixin.cs') 'public List<Target> Discover()' 'var clients = '
         $inspect = Section (Source 'observer/Windows/Weixin.cs') 'private static void Inspect(' 'internal static void Report()'
         $inspect = $inspect.Replace('AutomationElement.FromHandle(handle).Current.ClassName','Dispatch.Role(handle)')
+        if ($inspect.Contains('private static bool HasControl(')) {
+            $inspect = Section $inspect 'private static void Inspect(' 'private static bool HasControl('
+            $inspect = $inspect.Replace('var root = AutomationElement.FromHandle(handle);','var root = Dispatch.Controls(handle);')
+            $inspect = $inspect.Replace('var role = root.Current.ClassName;', 'var role = Dispatch.Role(handle);')
+            $inspect = $inspect.Replace('HasControl(root, ControlType.Edit, AutomationElement.AutomationIdProperty, "chat_input_field")','root.Input')
+            $inspect = $inspect -replace 'HasControl\(root, ControlType\.List, AutomationElement\.NameProperty, "\u6d88\u606f"\)', 'root.Messages'
+            Report 'qt-controls=synthetic'
+        }
         $inspect = $inspect.Replace('ElementNotAvailableException','InvalidOperationException')
         $window += $discover + 'return AllWindows(); }' + $inspect
     }
@@ -93,11 +112,7 @@ try {
     $files = @($parts | ForEach-Object { Join-Path $out $_ })
     $files += Join-Path $PSScriptRoot 'OfflineTimer.cs'
     if ($dispatch) { $files += Join-Path $PSScriptRoot 'dispatch/Dispatch.cs' }
-    foreach ($file in $files) {
-        if ([IO.File]::ReadAllText($file) -match 'DllImport|CopyFromScreen|Process\.(Start\b|GetProcessById)|GetProcessesByName|AutomationElement|System\.Windows\.Forms\.Timer') {
-            throw 'Unexpected native dependency'
-        }
-    }
+    Assert-Offline $files
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     $exe = Join-Path $out 'Regression.exe'
     & $compiler /nologo /codepage:65001 /target:exe /platform:x64 /warnaserror "/out:$exe" @options @files |
@@ -123,6 +138,7 @@ try {
             if ($dispatch) { $extra += Join-Path $PSScriptRoot 'dispatch/DispatchChecks.cs' }
         }
         $actions = Join-Path $out 'Actions.exe'
+        Assert-Offline $extra
         & $compiler /nologo /codepage:65001 /target:exe /platform:x64 /warnaserror /main:ActionChecks "/out:$actions" @options @extra |
             ForEach-Object { Report $_ }
         if ($LASTEXITCODE) { throw 'action compile' }

@@ -10,6 +10,17 @@ internal static partial class Desktop
 
 internal static class Dispatch
 {
+    internal sealed class ChatControls
+    {
+        internal bool Input { get; set; }
+        internal bool Messages { get; set; }
+    }
+    internal static readonly ChatControls Fixture = new ChatControls();
+    internal static ChatControls Controls(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero) throw new InvalidOperationException();
+        return Fixture;
+    }
     internal static int Count;
     internal static int RoleReads;
     internal static Action Next;
