@@ -55,6 +55,14 @@ try {
         $parts += $name
     }
     $window = Section (Source 'observer/Windows/Weixin.cs') 'internal enum Kind' 'public List<Target> Discover()'
+    $dispatch = $window.Contains('Target Resolve()')
+    if ($dispatch) {
+        $discover = Section (Source 'observer/Windows/Weixin.cs') 'public List<Target> Discover()' 'var clients = '
+        $inspect = Section (Source 'observer/Windows/Weixin.cs') 'private static void Inspect(' 'internal static void Report()'
+        $inspect = $inspect.Replace('AutomationElement.FromHandle(handle).Current.ClassName','Dispatch.Role(handle)')
+        $inspect = $inspect.Replace('ElementNotAvailableException','InvalidOperationException')
+        $window += $discover + 'return AllWindows(); }' + $inspect
+    }
     $clear = Section (Source 'observer/Windows/Desktop.cs') 'internal static bool Clear(' 'internal static Rectangle ReadableArea('
     $safe = "using System; using System.Collections.Generic; using System.Drawing; using System.Linq;`n" +
         $window.Replace('sealed class Weixin','sealed partial class Weixin') + "}`ninternal static partial class Desktop {`n$clear}"
@@ -73,11 +81,18 @@ try {
         $fixture = $fixture.Replace('private static void GetWindowThreadProcessId','internal static int GetWindowThreadProcessId')
         $fixture = $fixture.Replace('pid = Find(handle).Target.Pid;','pid = Find(handle).Target.Pid; return Find(handle).Target.ThreadId;')
         $fixture = $fixture.Replace('return Desktop.Layers.Select','WindowLifetime.Deliver(); return Desktop.Layers.Select')
+        if ($dispatch) {
+            $options += '/define:DISPATCH'
+            $fixture = $fixture.Replace('public List<Target> Discover() { WindowLifetime.', 'private List<Target> AllWindows() { WindowLifetime.')
+            $fixture = $fixture.Replace('private static string Caption(IntPtr handle)', 'internal static string Caption(IntPtr handle)')
+            Report 'targeted-discovery=source poll=synthetic role=synthetic'
+        }
         [IO.File]::WriteAllText((Join-Path $out 'scripts/qa/ReplayDesktop.cs'), $fixture)
         Report 'lifetime=synthetic-dispatch-before-discovery process=synthetic'
     }
     $files = @($parts | ForEach-Object { Join-Path $out $_ })
     $files += Join-Path $PSScriptRoot 'OfflineTimer.cs'
+    if ($dispatch) { $files += Join-Path $PSScriptRoot 'dispatch/Dispatch.cs' }
     foreach ($file in $files) {
         if ([IO.File]::ReadAllText($file) -match 'DllImport|CopyFromScreen|Process\.(Start\b|GetProcessById)|GetProcessesByName|AutomationElement|System\.Windows\.Forms\.Timer') {
             throw 'Unexpected native dependency'
@@ -105,6 +120,7 @@ try {
         if (($app -contains $lifetime) -and (Source 'Host.cs') -match 'edge\.Fold\(') {
             $options += '/define:EDGE'
             $extra += Join-Path $PSScriptRoot 'HostChecks.cs'
+            if ($dispatch) { $extra += Join-Path $PSScriptRoot 'dispatch/DispatchChecks.cs' }
         }
         $actions = Join-Path $out 'Actions.exe'
         & $compiler /nologo /codepage:65001 /target:exe /platform:x64 /warnaserror /main:ActionChecks "/out:$actions" @options @extra |

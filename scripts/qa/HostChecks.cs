@@ -5,7 +5,7 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
-internal sealed class HostChecks : IDisposable
+internal sealed partial class HostChecks : IDisposable
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     private static int passed;
@@ -96,6 +96,9 @@ internal sealed class HostChecks : IDisposable
         using (var test = new HostChecks()) test.Notify(true);
         using (var test = new HostChecks()) test.Notify(false);
         Console.WriteLine("host pass={0} fail={1}", passed, failed);
+#if DISPATCH
+        RunDispatch();
+#endif
         return failed == 0;
     }
 
