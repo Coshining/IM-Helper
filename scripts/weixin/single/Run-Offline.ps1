@@ -40,6 +40,8 @@ try {
         'observer/Decisions/Desktop/WritePort.cs',
         'observer/Timeline.cs',
         'observer/Audit.cs',
+        'observer/Diagnostics/LogRetention.cs',
+        'observer/Diagnostics/RetentionPolicy.cs',
         'observer/Windows/Weixin.cs',
         'observer/Windows/Desktop.cs',
         'observer/Observation/WindowLifetime.cs',
@@ -54,6 +56,8 @@ try {
     ) | ForEach-Object { (Resolve-Path -LiteralPath $_).Path }
 
     $sources += Get-ChildItem -Path 'observer/WeixinAdapter' -File -Recurse -Filter '*.cs' |
+        ForEach-Object FullName
+    $sources += Get-ChildItem -Path 'scripts/weixin/single' -File -Filter '*.cs' |
         ForEach-Object FullName
 
     & (Join-Path $fx 'csc.exe') /nologo /define:IMHELPER_APP /codepage:65001 /langversion:5 `
