@@ -60,7 +60,7 @@ internal sealed class Watch : IDisposable
     internal void Interrupt()
     {
         panel.Hide();
-        if (last != null || visibleFrame) timeline.Reset();
+        if (last != null || timeline.Current != null) timeline.Reset();
         visibleFrame = false;
         last = null;
         TestStatus = null;

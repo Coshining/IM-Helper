@@ -84,6 +84,17 @@ internal static class ObservationReplay
             Require(watch.Preview == null, "switch.mainBeforePoll");
             Finish(watch, surface);
             Require(watch.Preview == Recognizer.Frames[1] && watch.Added == 0, "switch.mainRebound");
+            int beforePause = watch.Generation;
+            pending = new TaskCompletionSource<Snapshot>();
+            Pending.SetValue(watch, pending.Task);
+            surface.Frame = 2;
+            Tick(watch, surface);
+            watch.Interrupt();
+            pending.SetResult(Recognizer.Frames[1]);
+            Tick(watch, surface);
+            Finish(watch, surface);
+            Require(watch.Generation > beforePause && watch.Preview == Recognizer.Frames[2] && watch.Added == 0,
+                "action.interruptSupersededTask");
             var replaced = new Surface(1, Kind.Main, "Weixin", surface.Area, 3);
             Desktop.Layers[0] = replaced;
             Require(!watch.CanReuse(replaced.Target) && watch.Preview == null, "window.recycledRejected");
