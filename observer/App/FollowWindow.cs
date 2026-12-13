@@ -35,7 +35,7 @@ namespace IMHelper.App
         internal void Embed()
         {
             attached = IntPtr.Zero; expanded = false;
-            if (pane.Parent == this) { console.Session.Controls.Add(pane); pane.BringToFront(); }
+            if (pane.Parent == this) { console.Session.Controls.Add(pane); pane.Visible = true; pane.BringToFront(); }
             Hide();
         }
 

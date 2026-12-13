@@ -20,6 +20,7 @@ namespace IMHelper.App
         private CancellationTokenSource session;
         private IDesktopObserver observer;
         private ObservedChat active;
+        private ObservedChat revoked;
         private int sample, generation;
         private bool exiting, polling;
         private volatile bool locked;
@@ -62,6 +63,24 @@ namespace IMHelper.App
             }
             else { Console.Opacity = 0; Console.ShowInTaskbar = false; }
             Console.Show();
+            modules.ContextInvalidated += InvalidateContext;
+        }
+
+        private void InvalidateContext(DesktopScope affected)
+        {
+            if (Console.IsDisposed || exiting) return;
+            if (Console.InvokeRequired)
+            {
+                Console.Invoke(new Action<DesktopScope>(InvalidateContext), affected);
+                return;
+            }
+            if (scope == null || scope.Account != affected.Account || scope.Contact != affected.Contact ||
+                scope.Group != affected.Group || scope.Synthetic != affected.Synthetic) return;
+            modules.Gate.Pause();
+            revoked = active ?? revoked;
+            active = null;
+            Pane.Reset(false);
+            Pane.Feedback.Text = "资料或授权已变化，旧建议和审批已失效。请等待新来信或重新启用。";
         }
 
         private void Show()
@@ -134,6 +153,10 @@ namespace IMHelper.App
             if (observer != null)
             {
                 var frame = observer.Current;
+                if (frame != null && revoked != null && (frame == revoked ||
+                    (frame.Identity != null && revoked.Identity != null && frame.Identity.Plugin == revoked.Identity.Plugin &&
+                    frame.Identity.Binding == revoked.Identity.Binding && frame.Identity.Round <= revoked.Identity.Round &&
+                    frame.Identity.Revision <= revoked.Identity.Revision))) frame = null;
                 if (frame != null && (frame.View == null || String.IsNullOrWhiteSpace(frame.View.Title) ||
                     (frame.Identity != null && !frame.Identity.Valid(scope)))) frame = null;
                 if (frame != null && !follow.Follow(frame.Window)) frame = null;
@@ -176,7 +199,7 @@ namespace IMHelper.App
         private void Pause()
         {
             modules.Gate.Pause();
-            active = null;
+            active = revoked = null;
             follow.Embed();
             if (session != null) StopPart(session.Cancel);
             StopPart(() => Pane.Reset(false));
@@ -201,6 +224,7 @@ namespace IMHelper.App
         {
             if (disposing && !Console.IsDisposed)
             {
+                modules.ContextInvalidated -= InvalidateContext;
                 if (tray != null) SystemEvents.SessionSwitch -= SessionChanged;
                 poll.Dispose();
                 if (!exiting) Pause();

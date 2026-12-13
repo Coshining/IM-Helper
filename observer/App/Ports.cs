@@ -116,6 +116,14 @@ namespace IMHelper.App
             new SortedDictionary<string, Func<DesktopScope, IDesktopObserver>>();
         internal readonly List<Action<DesktopTurn, ReplyContext>> ContextSources = new List<Action<DesktopTurn, ReplyContext>>();
         internal event Action<DesktopTurn> Observed;
+        internal event Action<DesktopScope> ContextInvalidated;
+
+        internal void InvalidateContext(DesktopScope scope)
+        {
+            if (scope == null) throw new ArgumentNullException("scope");
+            var notify = ContextInvalidated;
+            if (notify != null) notify(scope);
+        }
 
         internal void Publish(DesktopTurn turn)
         {
