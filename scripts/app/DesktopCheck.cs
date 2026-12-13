@@ -38,6 +38,7 @@ internal static class DesktopCheck
                     CheckDiagnostics();
                     CheckPositions();
                     DesktopHost.CheckPrivacy(stop);
+                    DesktopHost.CheckWindows(stop);
                     VerifyHost(stop);
                 }
                 catch (Exception error) { failure = error; }
@@ -247,7 +248,8 @@ internal static class DesktopCheck
                 modules.Actions = new Fixture();
                 left.Bind(scope, frame(1, 2, 15), () => true, false);
                 right.Bind(scope, frame(2, 3, 15), () => true, false);
-                Require(count == 1 && left.Current != null && right.Current != null && right.Body.Text == left.Body.Text, "dual-display");
+                Require(count == 1 && left.Current != null && right.Current != null && right.Incoming.Text.EndsWith("你好") &&
+                    left.Incoming.Text.EndsWith("你好") && left.Body.Text == "" && right.Body.Text != "", "dual-display");
                 Require(left.Commands[DesktopAction.Manage].Enabled && !right.Commands[DesktopAction.Manage].Enabled, "single-owner");
                 var ahead = frame(2, 4, 16);
                 right.Bind(scope, new ObservedChat(ahead.View, ahead.Window, ahead.Generation, true, ahead.Identity), () => true, false);
