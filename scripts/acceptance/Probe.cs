@@ -138,6 +138,7 @@ internal static partial class Probe
         Run("controls", ConsoleChecks);
         Run("replies", Replies);
         Run("decisions", Decisions);
+        Run("pane", Pane);
         Lifetime.Cancel();
         Lifetime.Dispose();
         Console.WriteLine("INFO completed");
