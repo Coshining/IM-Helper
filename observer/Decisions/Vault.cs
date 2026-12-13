@@ -1,0 +1,109 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace IMHelper.Decisions
+{
+    [Serializable]
+    internal sealed class Cursor
+    {
+        internal Stamp Latest { get; set; }
+        internal long ClosedRound { get; set; }
+        internal Stage Status;
+        internal List<Pending> Items = new List<Pending>();
+        internal List<Operation> History = new List<Operation>();
+        internal Operation Unsettled
+        {
+            get { return History.LastOrDefault(op => op.Status == Stage.Submitting || op.Status == Stage.Unknown ||
+                (op.Status == Stage.Failed && !op.VerifiedNotSent)); }
+        }
+    }
+
+    [Serializable]
+    internal sealed class Ledger
+    {
+        internal string Account;
+        internal Dictionary<string, Cursor> Chats = new Dictionary<string, Cursor>();
+    }
+
+    internal sealed class Vault : IDisposable
+    {
+        private readonly FileStream lease;
+        private readonly string path;
+        private readonly byte[] entropy;
+        private readonly DataContractSerializer serializer = new DataContractSerializer(typeof(Ledger),
+            null, Int32.MaxValue, false, false, null);
+        internal readonly Ledger Data;
+        internal bool Closed { get; private set; }
+
+        internal static string Hash(string text)
+        {
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(new UTF8Encoding(false, true).GetBytes(text))).Replace("-", "");
+        }
+
+        internal Vault(string directory, string account, DateTime now)
+        {
+            if (String.IsNullOrWhiteSpace(account)) throw new ArgumentException("缺少账号");
+            path = Path.Combine(Directory.CreateDirectory(directory).FullName, Hash(account) + ".dpapi");
+            entropy = Encoding.UTF8.GetBytes("IMHelper.Decisions.v1:" + account);
+            lease = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            try
+            {
+                try
+                {
+                    byte[] bytes = ProtectedData.Unprotect(File.ReadAllBytes(path), entropy, DataProtectionScope.CurrentUser);
+                    using (var stream = new MemoryStream(bytes)) Data = (Ledger)serializer.ReadObject(stream);
+                }
+                catch (FileNotFoundException) { Data = new Ledger { Account = account }; }
+                if (Data.Account != account) throw new InvalidDataException("账号不匹配");
+                foreach (var cursor in Data.Chats.Values)
+                {
+                    if (cursor.Latest.Account != account) throw new InvalidDataException("会话账号不匹配");
+                    Operation interrupted = cursor.Unsettled;
+                    if (interrupted != null && interrupted.Status == Stage.Submitting)
+                    {
+                        interrupted.Status = cursor.Status = Stage.Unknown;
+                        interrupted.FinishedUtc = now;
+                    }
+                    cursor.History.RemoveAll(op => op != interrupted && now - op.FinishedUtc >= TimeSpan.FromDays(30));
+                    foreach (var item in cursor.Items.Where(item => now - item.CreatedUtc >= TimeSpan.FromDays(30)))
+                    {
+                        item.Trigger = item.Evidence = item.Suggested = item.Commitment = item.Missing = null;
+                    }
+                }
+                Save();
+            }
+            catch { Dispose(); throw; }
+        }
+
+        internal void Save()
+        {
+            if (Closed) throw new ObjectDisposedException("Vault");
+            try
+            {
+                byte[] encrypted;
+                using (var stream = new MemoryStream())
+                {
+                    serializer.WriteObject(stream, Data);
+                    encrypted = ProtectedData.Protect(stream.ToArray(), entropy, DataProtectionScope.CurrentUser);
+                }
+                string next = path + ".next";
+                using (var stream = new FileStream(next, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(encrypted, 0, encrypted.Length);
+                    stream.Flush(true);
+                }
+                if (File.Exists(path)) File.Replace(next, path, null);
+                else File.Move(next, path);
+            }
+            catch { Dispose(); throw; }
+        }
+
+        public void Dispose() { Closed = true; lease.Dispose(); }
+    }
+}

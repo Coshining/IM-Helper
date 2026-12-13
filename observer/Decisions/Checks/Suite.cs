@@ -16,7 +16,35 @@ namespace IMHelper.Decisions.Checks
         {
             assertions = 0;
             ReviewCases();
+            Recovery(directory);
             return "assertions=" + assertions;
+        }
+
+        private static void Recovery(string directory)
+        {
+            var stamp = new Stamp("test-account", "chat", 1, 2, 3, 4, 5);
+            var cursor = new Cursor { Latest = stamp };
+            cursor.History.Add(new Operation { Target = stamp, Status = Stage.Submitting });
+            cursor.Items.Add(new Pending { Target = stamp, Trigger = "synthetic-only", CreatedUtc = DateTime.UtcNow });
+            using (var first = new Vault(directory, stamp.Account, DateTime.UtcNow))
+            {
+                first.Data.Chats.Add(stamp.Chat, cursor);
+                first.Save();
+                using (var second = new Vault(directory, "other-account", DateTime.UtcNow))
+                    Expect(second.Data.Chats.Count == 0, "账号隔离");
+                bool locked = false;
+                try { using (new Vault(directory, stamp.Account, DateTime.UtcNow)) { } }
+                catch (System.IO.IOException) { locked = true; }
+                Expect(locked, "禁止同账号双写");
+            }
+            using (var restored = new Vault(directory, stamp.Account, DateTime.UtcNow))
+            {
+                var chat = restored.Data.Chats[stamp.Chat];
+                Expect(chat.Latest.Matches(stamp) && chat.Items[0].Trigger == "synthetic-only", "恢复待办");
+                Expect(chat.Unsettled.Status == Stage.Unknown, "提交中断");
+            }
+            foreach (string file in System.IO.Directory.GetFiles(directory, "*.dpapi"))
+                Expect(!System.IO.File.ReadAllText(file).Contains("synthetic-only"), "待办加密");
         }
 
         private static Draft Reply(string body = "你好！")
