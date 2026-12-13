@@ -8,7 +8,7 @@ namespace IMHelper.Context
     [Serializable]
     internal sealed class Publication
     {
-        internal string Library, Contact, Name, Publisher, Hash, Id, Stamp;
+        internal string Library, Contact, Name, Publisher, Hash, Id, Stamp, Owner;
         internal Passage[] Parts;
         internal int Version;
         internal long Until;
@@ -50,31 +50,33 @@ namespace IMHelper.Context
     [Serializable]
     internal sealed class LibraryGrant
     {
-        internal string Name;
+        internal string Name, Revision;
     }
 
     internal sealed class Knowledge
     {
         readonly Store<List<Publication>> store;
         readonly Store<LibraryGrant> grant;
-        readonly string contact;
+        readonly string contact, owner;
         readonly Func<DateTime> now;
 
         internal Knowledge(string root, string account, string contact, Func<DateTime> clock = null)
         {
             store = new Store<List<Publication>>(root, account);
+            owner = Input.Hash(account);
             this.contact = Input.Required(contact, 256);
             grant = new Store<LibraryGrant>(root, Input.Hash(account.Length + ":" + account + contact));
             now = clock ?? (() => DateTime.UtcNow);
         }
 
         internal string Bound() { return grant.Read(item => item.Name); }
+        internal LibraryGrant Permission() { return grant.Read(item => item); }
 
         internal void Bind(string library)
         {
             if (library != null && !List().Any(item => item.Library == library && !item.Disabled && item.Until > now().Ticks))
                 throw new ContextError("该库尚无有效发布版本。");
-            grant.Update(item => item.Name = library);
+            grant.Update(item => { item.Name = library; item.Revision = Guid.NewGuid().ToString("N"); });
         }
 
         internal Publication[] List()
@@ -86,7 +88,7 @@ namespace IMHelper.Context
             DateTime expires, bool automatic)
         {
             var draft = new Publication { Library = Input.Required(library), Name = Input.Required(name),
-                Publisher = Input.Required(publisher), Parts = parts, Contact = contact, Automatic = automatic,
+                Publisher = Input.Required(publisher), Parts = parts, Contact = contact, Automatic = automatic, Owner = owner,
                 Until = expires.ToUniversalTime().Ticks, Id = Guid.NewGuid().ToString("N") };
             draft.Hash = Digest(draft);
             var existing = List().Where(item => item.Library == library).ToArray();
@@ -104,7 +106,7 @@ namespace IMHelper.Context
 
         void Validate(IEnumerable<Publication> existing, Publication draft)
         {
-            if (draft.Contact != contact || draft.Until <= now().Ticks || Digest(draft) != draft.Hash)
+            if (draft.Owner != owner || draft.Contact != contact || draft.Until <= now().Ticks || Digest(draft) != draft.Hash)
                 throw new ContextError("草稿已变更、过期或范围不符，请重新预览。");
             foreach (var item in existing)
             {
@@ -141,7 +143,7 @@ namespace IMHelper.Context
 
         internal Findings Preview(Publication draft, string query)
         {
-            if (draft.Contact != contact) throw new ContextError("草稿不属于本会话。");
+            if (draft.Owner != owner || draft.Contact != contact) throw new ContextError("草稿不属于本会话。");
             return Rank(new[] { draft }, draft.Library, query, true);
         }
 

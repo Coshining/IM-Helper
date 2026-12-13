@@ -35,10 +35,11 @@ namespace IMHelper.App
     {
         sealed class Snapshot
         {
-            internal readonly string Library, Skill, Stamp, Query;
-            internal Snapshot(string library, string skill, string stamp, string query)
+            internal readonly LibraryGrant Grant;
+            internal readonly string SkillRevision, Stamp, Query;
+            internal Snapshot(LibraryGrant grant, string revision, string stamp, string query)
             {
-                Library = library; Skill = skill; Stamp = stamp; Query = query;
+                Grant = grant; SkillRevision = revision; Stamp = stamp; Query = query;
             }
         }
 
@@ -68,8 +69,10 @@ namespace IMHelper.App
             if (turn == null || !turn.Verified || root == null) throw new OperationCanceledException();
             var scope = turn.Scope;
             var knowledge = new Knowledge(root, scope.Account, Contact(scope));
-            string library = knowledge.Bound();
-            var skill = new Strategies(root, scope.Account, Contact(scope)).Resolve();
+            var grant = knowledge.Permission();
+            string library = grant.Name, revision;
+            var skill = new Strategies(root, scope.Account, Contact(scope)).Resolve(out revision);
+            used.Remove(turn);
             if (library == null && skill == null) return;
             var last = context.Messages.Last();
             if (!last.Incoming || string.IsNullOrWhiteSpace(last.Text)) throw new OperationCanceledException();
@@ -82,8 +85,7 @@ namespace IMHelper.App
                 context.Evidence = hits.Select(hit => new ReplyEvidence(hit.Name, hit.Version, hit.Location, hit.Quote)).ToArray();
             }
             if (skill != null) context.Skill = Trial.Prompt(skill, query);
-            used.Remove(turn);
-            used.Add(turn, new Snapshot(library, skill == null ? null : skill.Digest, stamp, query));
+            used.Add(turn, new Snapshot(grant, revision, stamp, query));
         }
 
         internal bool Current(DesktopTurn turn)
@@ -94,12 +96,13 @@ namespace IMHelper.App
             try
             {
                 var scope = turn.Scope;
-                var skill = new Strategies(root, scope.Account, Contact(scope)).Resolve();
-                if ((skill == null ? null : skill.Digest) != snapshot.Skill) return false;
+                string revision;
+                new Strategies(root, scope.Account, Contact(scope)).Resolve(out revision);
+                if (revision != snapshot.SkillRevision) return false;
                 var knowledge = new Knowledge(root, scope.Account, Contact(scope));
-                if (knowledge.Bound() != snapshot.Library) return false;
-                if (snapshot.Library == null) return true;
-                var hits = knowledge.Search(snapshot.Library, snapshot.Query).Hits;
+                if (knowledge.Permission().Revision != snapshot.Grant.Revision) return false;
+                if (snapshot.Grant.Name == null) return true;
+                var hits = knowledge.Search(snapshot.Grant.Name, snapshot.Query).Hits;
                 return hits.Length == 1 && hits[0].Stamp == snapshot.Stamp;
             }
             catch (Exception) { return false; }

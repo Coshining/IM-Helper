@@ -36,6 +36,11 @@ namespace IMHelper.Context
                 strategies.Select("");
                 Require(!source.Current(turn), "disabled-skill");
                 strategies.Rollback();
+                Require(!source.Current(turn), "rollback-no-revival");
+                source.Supply(turn, context);
+                knowledge.Bind(null); knowledge.Bind("政策");
+                Require(!source.Current(turn), "rebind-no-revival");
+                source.Supply(turn, context);
                 knowledge.Revoke(knowledge.List().Single().Stamp, true);
                 Require(!source.Current(turn), "deleted-source");
                 Reject(() => source.Supply(turn, context));

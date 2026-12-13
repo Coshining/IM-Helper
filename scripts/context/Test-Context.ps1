@@ -18,7 +18,9 @@ try {
     $sources = @(Get-ChildItem 'observer/Context' -Recurse -Filter '*.cs' -File | ForEach-Object FullName)
     if (!$BuildOnly) { $sources += @(Get-ChildItem $PSScriptRoot -Filter '*.cs' -File | ForEach-Object FullName) }
     $out = Join-Path $logs "check-$id.dll"
+    $target = '/target:library'
     if ($Desktop) {
+        if ($BuildOnly) { $target = '/target:winexe'; $out = Join-Path $logs "check-$id.exe" }
         $framework = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319"
         $refs += @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { "/r:$framework/WPF/$_.dll" }
         $refs += '/define:IMHELPER_APP'
@@ -28,7 +30,7 @@ try {
         [IO.File]::WriteAllLines($rsp,[string[]]$paths,[Text.Encoding]::UTF8)
         $sources = @("@$rsp")
     }
-    & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:library /platform:x64 /codepage:65001 /langversion:5 /warnaserror "/out:$out" @refs @sources
+    & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo $target /platform:x64 /codepage:65001 /langversion:5 /warnaserror "/out:$out" @refs @sources
     if ($LASTEXITCODE) { throw 'Compilation failed' }
     Write-State 'built'
     if (!$BuildOnly) {

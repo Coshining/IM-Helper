@@ -46,6 +46,9 @@ namespace IMHelper.Context
             var parts = Documents.Answer(query, "九点开门");
             var draft = library.Draft("政策", "营业时间", "测试员", parts, expires, true);
             Require(library.Preview(draft, query).Hits.Length == 1 && library.List().Length == 0, "draft");
+            var otherAccount = new Knowledge(root, "other", "A");
+            Reject(() => otherAccount.Publish(draft));
+            Reject(() => otherAccount.Preview(draft, query));
             library.Publish(draft);
             var hit = library.Search("政策", query);
             Require(library.Recheck(hit, "九点开门", false) && !library.Recheck(hit, "九点开门", true) &&

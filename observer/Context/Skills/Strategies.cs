@@ -8,7 +8,7 @@ namespace IMHelper.Context
     [Serializable]
     internal sealed class Binding
     {
-        internal string Scope, Digest, Previous;
+        internal string Scope, Digest, Previous, Revision;
     }
 
     [Serializable]
@@ -50,6 +50,7 @@ namespace IMHelper.Context
                 if (setting.Digest == digest) return;
                 setting.Previous = setting.Digest;
                 setting.Digest = digest;
+                setting.Revision = Guid.NewGuid().ToString("N");
             });
         }
 
@@ -61,16 +62,24 @@ namespace IMHelper.Context
                 string current = setting.Digest;
                 setting.Digest = setting.Previous;
                 setting.Previous = current;
+                setting.Revision = Guid.NewGuid().ToString("N");
             });
         }
 
         internal Skill Resolve(string manual = null)
         {
-            return store.Read(state => {
-                string digest = manual ?? state.Active.Where(item => item.Scope == contact).Select(item => item.Digest).SingleOrDefault()
-                    ?? state.Active.Where(item => item.Scope == "").Select(item => item.Digest).SingleOrDefault();
-                return string.IsNullOrEmpty(digest) ? null : state.Installed.Single(item => item.Digest == digest);
-            });
+            string revision;
+            return Resolve(out revision, manual);
+        }
+
+        internal Skill Resolve(out string revision, string manual = null)
+        {
+            var state = store.Read(value => value);
+            var selected = state.Active.SingleOrDefault(item => item.Scope == contact);
+            var fallback = state.Active.SingleOrDefault(item => item.Scope == "");
+            revision = (selected == null ? "" : selected.Revision) + ":" + (fallback == null ? "" : fallback.Revision);
+            string digest = manual ?? (selected == null ? null : selected.Digest) ?? (fallback == null ? null : fallback.Digest);
+            return string.IsNullOrEmpty(digest) ? null : state.Installed.Single(item => item.Digest == digest);
         }
     }
 
