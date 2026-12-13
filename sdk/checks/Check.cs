@@ -40,7 +40,7 @@ internal static partial class Check
             var result = simulator.Certify(package);
             if (args[0] == "Preview") Console.WriteLine(result);
             Console.WriteLine("02 虚拟 IM " + args[2] + " 认证通过：换人、切窗、方向、同文、草稿、建议");
-            if (args[0] == "Test") Runtime();
+            if (args[0] == "Test") { Runtime(); Replay(); }
             return 0;
         }
         catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); }
