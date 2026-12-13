@@ -61,9 +61,37 @@ static class Checks
         try { store.Configure(bad, Key); Check(false, "insecure"); } catch (ArgumentException) { }
     }
 
+    static ReplyContext Context()
+    {
+        return new ReplyContext {
+            Messages = new[] { new ReplyMessage(false, "first"), new ReplyMessage(true, "second DemoName 13800000000") },
+            PrivateTerms = new[] { "DemoName" }, Profile = "profile", Skill = "sales", Style = "short",
+            Evidence = new[] { new ReplyEvidence("doc", "v3", "p2", "open weekends") }
+        };
+    }
+
+    static void Preview()
+    {
+        var store = new ReplyStore(Root, "preview");
+        store.Configure(Settings(), Key);
+        var service = new CloudReplyService(store);
+        var context = Context();
+        var plan = service.Preview(context);
+        Check(plan.Status == ReplyStatus.Ready && plan.Data.HasFlag(ReplyData.Profile | ReplyData.Evidence), "preview");
+        Check(plan.Payload.Contains("sales") && plan.Payload.Contains("short") && plan.Payload.Contains("open weekends") &&
+            !plan.Payload.Contains("DemoName") && !plan.Payload.Contains("13800000000"), "redact");
+        Check(plan.Payload.IndexOf("first") < plan.Payload.IndexOf("second") && plan.EstimatedYuan > 0, "order");
+        context.Profile = "验证码 4321";
+        Check(service.Preview(context).Status == ReplyStatus.Sensitive, "secret");
+        var low = Settings(); low.MonthlyLimitYuan = 0;
+        store.Configure(low, Key);
+        Check(service.Preview(Context()).Status == ReplyStatus.BudgetExceeded, "budget");
+    }
+
     public static void Main()
     {
         Storage();
+        Preview();
         Console.WriteLine("checks=" + count);
     }
 }

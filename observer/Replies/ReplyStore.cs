@@ -82,6 +82,7 @@ namespace IMHelper.Replies
             [System.Runtime.Serialization.DataMember] public ReplySettings Settings { get; set; }
             [System.Runtime.Serialization.DataMember] public string Token { get; set; }
             [System.Runtime.Serialization.DataMember] public Guid Revision { get; set; }
+            [System.Runtime.Serialization.DataMember] public ReplyUsage Usage { get; set; }
         }
 
         private readonly byte[] entropy;
