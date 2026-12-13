@@ -3,70 +3,53 @@ using System.IO;
 
 namespace IMHelper.WeixinDevice.SingleTest
 {
-    internal interface ISingleTestConsumptionStore
+    internal sealed class SingleTestFileLedger
     {
-        bool IsConsumed();
-        bool TryConsume();
-    }
+#if SINGLE_OFFLINE
+        private readonly Guid sandbox;
 
-    internal sealed class SingleTestFileLedger : ISingleTestConsumptionStore
-    {
-        private readonly string directory;
-        private readonly string path;
-
-        internal SingleTestFileLedger(string directory)
+        internal SingleTestFileLedger(Guid sandbox)
         {
-            if (String.IsNullOrWhiteSpace(directory)) throw new ArgumentException("无效单次测试账本目录");
-            this.directory = Path.GetFullPath(directory);
-            path = Path.Combine(this.directory, "consumed.marker");
+            if (sandbox == Guid.Empty) throw new ArgumentException("缺少临时测试编号");
+            this.sandbox = sandbox;
         }
 
-        internal static string DefaultDirectory()
+        internal string DirectoryPath
         {
-            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (String.IsNullOrWhiteSpace(local)) throw new InvalidOperationException("缺少用户级应用数据目录");
-            return Path.Combine(local, "IMHelper", "SingleTestLicense");
+            get { return Path.Combine(Path.GetTempPath(), "IM-Helper-SingleTest-" + sandbox.ToString("N")); }
         }
-
-        public bool IsConsumed()
+#else
+        private string DirectoryPath
         {
-            EnsureDirectory();
-            try
+            get
             {
-                using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                {
-                    return true;
-                }
-            }
-            catch (FileNotFoundException)
-            {
-                return false;
+                var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (String.IsNullOrWhiteSpace(root) || !Path.IsPathRooted(root))
+                    throw new InvalidOperationException("缺少用户级应用数据目录");
+                return Path.Combine(root, "IMHelper", "SingleTestLicense");
             }
         }
+#endif
 
-        public bool TryConsume()
+        internal bool TryConsume()
         {
-            EnsureDirectory();
-            if (IsConsumed()) return false;
             try
             {
-                using (var marker = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                string directory = DirectoryPath;
+                if (!Path.IsPathRooted(directory) || directory.StartsWith(@"\\", StringComparison.Ordinal))
+                    return false;
+                var folder = Directory.CreateDirectory(directory);
+                if ((folder.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+                string path = Path.Combine(directory, "consumed.marker");
+                using (var marker = new FileStream(path, FileMode.CreateNew, FileAccess.Write,
+                    FileShare.None, 1, FileOptions.WriteThrough))
                 {
                     marker.WriteByte(0);
                     marker.Flush(true);
-                    return true;
                 }
+                return true;
             }
-            catch (IOException)
-            {
-                if (IsConsumed()) return false;
-                throw;
-            }
-        }
-
-        private void EnsureDirectory()
-        {
-            if (!Directory.Exists(directory)) Directory.CreateDirectory(directory);
+            catch (Exception) { return false; }
         }
     }
 }

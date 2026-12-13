@@ -1,126 +1,111 @@
+#if SINGLE_OFFLINE
 using System;
-using System.Threading;
+using System.IO;
 using System.Threading.Tasks;
 
 namespace IMHelper.WeixinDevice.SingleTest
 {
     internal static partial class SingleTestSuite
     {
-        private sealed class TestClock : ISingleTestClock
+        private static int checks;
+
+        private static void Check(bool value)
         {
-            public DateTime UtcNow { get; set; }
+            checks++;
+            if (!value) throw new InvalidOperationException();
         }
 
-        private sealed class SingleTestMemoryStore : ISingleTestConsumptionStore
-        {
-            private bool consumed;
-
-            public bool IsConsumed()
-            {
-                lock (this) return consumed;
-            }
-
-            public bool TryConsume()
-            {
-                lock (this)
-                {
-                    if (consumed) return false;
-                    consumed = true;
-                    return true;
-                }
-            }
-        }
-
-        private static readonly DateTime BaseUtc =
-            new DateTime(2026, 12, 13, 0, 0, 0, DateTimeKind.Utc);
-
-        private static void Check(bool passed, string code)
-        {
-            if (!passed) throw new InvalidOperationException(code);
-        }
-
-        private static SingleTestSubject Subject(string suffix)
-        {
-            return new SingleTestSubject(SingleTestChatKind.FileTransferAssistant,
-                SingleTestFingerprint.Text("synthetic-account-" + suffix),
-                SingleTestFingerprint.Text("synthetic-session-" + suffix),
-                SingleTestFingerprint.Text("synthetic-chat-" + suffix));
-        }
-
-        private static SingleTestWindow Window(string suffix, long focusGeneration)
-        {
-            return new SingleTestWindow(SingleTestFingerprint.Text("synthetic-binding-" + suffix),
-                focusGeneration, true);
-        }
-
-        private static SingleTestMachine NewMachine(ISingleTestDevice device, TestClock clock,
-            TimeSpan echoTimeout)
-        {
-            return new SingleTestMachine(device, clock, Guid.NewGuid(), echoTimeout,
-                new SingleTestMemoryStore());
-        }
-
-        private static SingleTestGrant Issue(SingleTestMachine machine, TestClock clock,
-            Guid operation, SingleTestSubject subject, SingleTestWindow window)
-        {
-            return machine.Issue(operation, subject, window, clock.UtcNow.AddMinutes(1));
-        }
-
-        private static SingleTestEcho Echo(SingleTestSubject subject, SingleTestWindow window,
-            SingleTestEchoKind kind, long position, bool fromSelf, bool unique, string bodyDigest)
-        {
-            return new SingleTestEcho(subject, window, kind, position, fromSelf, unique, bodyDigest);
-        }
-
-        private static SingleTestEcho SuccessEcho(SingleTestSubject subject, SingleTestWindow window,
-            long tailPosition)
-        {
-            return Echo(subject, window, SingleTestEchoKind.NewSelfBubble, tailPosition + 1,
-                true, true, SingleTestText.Fixed.Digest);
-        }
-
-        private static int Main()
+        private static int Main(string[] args)
         {
             try
             {
-                Positive();
-                Negative();
-                Console.WriteLine("single-test authorization + echo synthetic pass");
+                if (args.Length == 2)
+                {
+                    using (var device = new SyntheticSingleTestDevice())
+                    {
+                        device.Window = SyntheticSingleTestDevice.Binding(Int32.Parse(args[1]));
+                        var worker = new SingleTestMachine(device, Guid.ParseExact(args[0], "N"));
+                        return worker.Issue(Guid.NewGuid(), device.Select()) == null ? 3 : 0;
+                    }
+                }
+                Check(args.Length == 0);
+                Ledger();
+                Race();
+                Refusals();
+                Echoes();
+                Console.WriteLine("synthetic assertions passed: " + checks);
                 return 0;
             }
-            catch (Exception failure)
+            catch (Exception)
             {
-                Console.WriteLine("failed: " + failure.GetType().Name + " " + failure.Message);
+                Console.WriteLine("synthetic failure at check: " + checks);
                 return 1;
             }
         }
 
-        private static void Positive()
+        private static void Ledger()
         {
-            using (var stop = new CancellationTokenSource())
+            using (var device = new SyntheticSingleTestDevice())
             {
-                var clock = new TestClock { UtcNow = BaseUtc };
-                var subject = Subject("positive");
-                var window = Window("positive", 7);
-                var device = new SyntheticSingleTestDevice(subject, window);
-                device.Echo = SuccessEcho(subject, window, device.TailPosition);
-                var machine = NewMachine(device, clock, TimeSpan.FromMilliseconds(40));
-                Guid operation = Guid.NewGuid();
-                SingleTestGrant grant = Issue(machine, clock, operation, subject, window);
+                var machine = new SingleTestMachine(device, device.Sandbox);
+                var grant = machine.Issue(Guid.NewGuid(), device.Select());
+                Check(grant != null && device.Foregrounds == 0);
+                var directory = new SingleTestFileLedger(device.Sandbox).DirectoryPath;
+                byte[] bytes = File.ReadAllBytes(Path.Combine(directory, "consumed.marker"));
+                Check(bytes.Length == 1 && bytes[0] == 0);
+                Check(machine.Issue(Guid.NewGuid(), device.Select()) == null);
+                var restart = new SingleTestMachine(device, device.Sandbox);
+                Check(restart.Issue(grant.Operation, device.Select()) == null);
+                device.Window = SyntheticSingleTestDevice.Binding(handle: 77);
+                Check(restart.Issue(Guid.NewGuid(), device.Select()) == null);
+                Check(restart.Prepare(grant) == SingleTestState.Rejected);
+                machine.Cancel(grant.Operation);
+                Check(machine.Prepare(grant) == SingleTestState.Rejected && device.Foregrounds == 0);
+            }
+            foreach (var content in new[] { new byte[0], new byte[] { 91 }, new byte[] { 0, 1, 2 } })
+            using (var device = new SyntheticSingleTestDevice())
+            {
+                var directory = new SingleTestFileLedger(device.Sandbox).DirectoryPath;
+                Directory.CreateDirectory(directory);
+                var path = Path.Combine(directory, "consumed.marker");
+                File.WriteAllBytes(path, content);
+                using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    Check(new SingleTestMachine(device, device.Sandbox).Issue(Guid.NewGuid(), device.Select()) == null);
+                Check(new SingleTestMachine(device, device.Sandbox).Issue(Guid.NewGuid(), device.Select()) == null);
+                Check(new FileInfo(path).Length == content.Length && device.Foregrounds == 0);
+            }
+            using (var device = new SyntheticSingleTestDevice())
+            {
+                File.WriteAllBytes(new SingleTestFileLedger(device.Sandbox).DirectoryPath, new byte[0]);
+                Check(new SingleTestMachine(device, device.Sandbox).Issue(Guid.NewGuid(), device.Select()) == null);
+                Check(device.Foregrounds == 0);
+            }
+        }
 
-                Check(grant != null && grant.Id == operation, "issue");
-                SingleTestOutcome prepared = machine.Prepare(grant, stop.Token);
-                Check(prepared.State == SingleTestState.Prepared && prepared.Consumed, "prepare");
-                Check(device.Fills == 1 && device.Invokes == 0 && device.Reads >= 2, "prepare-action-count");
-
-                SingleTestOutcome committed = machine.CommitAsync(grant, stop.Token).Result;
-                Check(committed.State == SingleTestState.Succeeded && committed.Success, "commit");
-                Check(device.Invokes == 1 && committed.Echo != null && committed.Echo.Position == 11, "echo");
-                Check(machine.Prepare(grant, stop.Token).State == SingleTestState.Rejected, "prepare-duplicate");
-                Check(machine.CommitAsync(grant, stop.Token).Result.State == SingleTestState.Rejected,
-                    "commit-duplicate");
-                Check(device.Fills == 1 && device.Invokes == 1, "single-use");
+        private static void Race()
+        {
+            using (var device = new SyntheticSingleTestDevice())
+            {
+                var machine = new SingleTestMachine(device, device.Sandbox);
+                var grant = machine.Issue(Guid.NewGuid(), device.Select());
+                var forged = new SingleTestGrant(grant.Operation);
+                Check(machine.Prepare(forged) == SingleTestState.Rejected && device.Foregrounds == 0);
+                int prepared = 0, succeeded = 0;
+                Parallel.For(0, 12, index => {
+                    if (machine.Prepare(grant) == SingleTestState.Prepared)
+                        System.Threading.Interlocked.Increment(ref prepared);
+                });
+                Check(prepared == 1 && device.Fills == 1 && device.Invokes == 0 && !device.Saved());
+                Check(device.Draft == "【IM-Helper 实机测试】这是一条验证发送与回显的测试消息，请忽略。");
+                Check(machine.CommitAsync(forged).Result == SingleTestState.Rejected);
+                Parallel.For(0, 12, index => {
+                    if (machine.CommitAsync(grant).Result == SingleTestState.Succeeded)
+                        System.Threading.Interlocked.Increment(ref succeeded);
+                });
+                Check(succeeded == 1 && device.Invokes == 1 && device.Observes == 1 && !device.Saved());
+                Check(machine.Prepare(grant) == SingleTestState.Rejected);
             }
         }
     }
 }
+#endif

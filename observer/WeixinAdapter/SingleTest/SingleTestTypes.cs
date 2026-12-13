@@ -1,273 +1,125 @@
 using System;
-using IMHelper.WeixinDevice;
+using System.Threading;
 
 namespace IMHelper.WeixinDevice.SingleTest
 {
-    internal enum SingleTestChatKind
+    internal enum SingleTestState { Rejected, Prepared, Succeeded, Blocked, Unknown, Cancelled, Failed }
+    internal enum IdentitySource { Unknown, IndependentAssistant }
+    internal enum Delivery { Unknown, Pending, NewSelfBubble, FailureMarker }
+
+    internal sealed class WindowBinding
     {
-        None = 0,
-        FileTransferAssistant = 1
-    }
+        internal readonly IntPtr Handle;
+        internal readonly int Pid, ThreadId;
+        internal readonly long ProcessStart, Lifetime, FocusGeneration;
 
-    internal enum SingleTestEchoKind
-    {
-        Unknown = 0,
-        NewSelfBubble = 1,
-        FailureMarker = 2
-    }
-
-    internal enum SingleTestGrantState
-    {
-        Unused = 0,
-        Active = 1,
-        Terminal = 2
-    }
-
-    internal enum SingleTestState
-    {
-        Rejected = 0,
-        Prepared = 1,
-        Succeeded = 2,
-        Blocked = 3,
-        Unknown = 4,
-        Cancelled = 5
-    }
-
-    internal enum SingleTestBlock
-    {
-        None = 0,
-        InvalidGrant = 1,
-        DuplicateOperation = 2,
-        ForeignProcess = 3,
-        Expired = 4,
-        Busy = 5,
-        AlreadyConsumed = 6,
-        NoPending = 7,
-        WrongOperation = 8,
-        Cancelled = 9,
-        DeviceDenied = 10,
-        InputNotVerified = 11,
-        EchoNotVerified = 12,
-        UnknownEcho = 13
-    }
-
-    internal sealed class SingleTestText
-    {
-        internal static readonly SingleTestText Fixed = new SingleTestText(
-            "【IM-Helper 实机测试】这是一条验证发送与回显的测试消息，请忽略。");
-
-        internal readonly string Value;
-        internal readonly string Digest;
-
-        private SingleTestText(string value)
+        internal WindowBinding(IntPtr handle, int pid, int threadId, long processStart, long lifetime, long focus)
         {
-            Value = value;
-            Digest = SingleTestFingerprint.Text(value);
-        }
-
-        internal bool Matches(SingleTestText other)
-        {
-            return other != null && Digest == other.Digest;
-        }
-    }
-
-    internal sealed class SingleTestSubject
-    {
-        internal readonly SingleTestChatKind Kind;
-        internal readonly string Account;
-        internal readonly string Session;
-        internal readonly string Chat;
-
-        internal SingleTestSubject(SingleTestChatKind kind, string account, string session, string chat)
-        {
-            if (kind != SingleTestChatKind.FileTransferAssistant ||
-                String.IsNullOrWhiteSpace(account) || String.IsNullOrWhiteSpace(session) ||
-                String.IsNullOrWhiteSpace(chat)) throw new ArgumentException("无效单次测试对象");
-            Kind = kind;
-            Account = account;
-            Session = session;
-            Chat = chat;
+            Handle = handle; Pid = pid; ThreadId = threadId;
+            ProcessStart = processStart; Lifetime = lifetime; FocusGeneration = focus;
         }
 
         internal bool Valid
         {
-            get { return Kind == SingleTestChatKind.FileTransferAssistant && Account != null &&
-                Session != null && Chat != null; }
+            get { return Handle != IntPtr.Zero && Pid > 0 && ThreadId > 0 && ProcessStart > 0 &&
+                Lifetime > 0 && FocusGeneration > 0; }
         }
 
-        internal bool Matches(SingleTestSubject other)
+        internal bool Matches(WindowBinding other)
         {
-            return other != null && Kind == other.Kind && Account == other.Account &&
-                Session == other.Session && Chat == other.Chat;
+            return other != null && Handle == other.Handle && Pid == other.Pid && ThreadId == other.ThreadId &&
+                ProcessStart == other.ProcessStart && Lifetime == other.Lifetime && FocusGeneration == other.FocusGeneration;
         }
     }
 
-    internal sealed class SingleTestWindow
+    internal sealed class IdentityProof
     {
-        internal readonly string Binding;
-        internal readonly long FocusGeneration;
-        internal readonly bool Foreground;
+        internal readonly IdentitySource Source;
+        internal readonly Guid AccountKey, SessionKey, ConversationKey;
 
-        internal SingleTestWindow(string binding, long focusGeneration, bool foreground)
+        internal IdentityProof(IdentitySource source, Guid accountKey, Guid sessionKey, Guid conversationKey)
         {
-            if (String.IsNullOrWhiteSpace(binding) || focusGeneration <= 0 || !foreground)
-                throw new ArgumentException("无效单次测试窗口绑定");
-            Binding = binding;
-            FocusGeneration = focusGeneration;
-            Foreground = foreground;
+            Source = source; AccountKey = accountKey; SessionKey = sessionKey; ConversationKey = conversationKey;
         }
 
         internal bool Valid
         {
-            get { return !String.IsNullOrWhiteSpace(Binding) && FocusGeneration > 0 && Foreground; }
+            get { return Source == IdentitySource.IndependentAssistant && AccountKey != Guid.Empty &&
+                SessionKey != Guid.Empty && ConversationKey != Guid.Empty; }
         }
 
-        internal bool Matches(SingleTestWindow other)
+        internal bool Matches(IdentityProof other)
         {
-            return other != null && Binding == other.Binding && FocusGeneration == other.FocusGeneration;
+            return other != null && other.Valid && AccountKey == other.AccountKey &&
+                SessionKey == other.SessionKey && ConversationKey == other.ConversationKey;
         }
     }
 
-    internal sealed class SingleTestSnapshot
+    internal sealed class AssistantSelection
     {
-        internal readonly SingleTestSubject Subject;
-        internal readonly SingleTestWindow Window;
-        internal readonly long TailPosition;
-        internal readonly bool EmptyInput;
-        internal readonly bool NoComposition;
-        internal readonly bool NoIntervention;
-        internal readonly string InputDigest;
-        internal readonly Reading Reading;
+        internal readonly WindowBinding Window;
+        internal readonly IdentityProof Identity;
+        internal readonly CancellationToken Revoked;
+        internal readonly DateTime ExpiresUtc;
+        private readonly bool explicitAssistant;
 
-        internal SingleTestSnapshot(SingleTestSubject subject, SingleTestWindow window, long tailPosition,
-            bool emptyInput, bool noComposition, bool noIntervention, string inputDigest, Reading reading)
+        internal AssistantSelection(string selectedContact, bool group, bool confirmedFixedTest,
+            WindowBinding window, IdentityProof identity, CancellationToken revoked, DateTime expiresUtc)
         {
-            if (subject == null || !subject.Valid || window == null || !window.Valid || tailPosition < 0 ||
-                inputDigest == null) throw new ArgumentException("无效单次测试快照");
-            Subject = subject;
-            Window = window;
-            TailPosition = tailPosition;
-            EmptyInput = emptyInput;
-            NoComposition = noComposition;
-            NoIntervention = noIntervention;
-            InputDigest = inputDigest;
-            Reading = reading;
+            explicitAssistant = confirmedFixedTest && !group && selectedContact == "文件传输助手";
+            Window = window; Identity = identity; Revoked = revoked; ExpiresUtc = expiresUtc;
         }
 
-        internal bool BaseReady
+        internal bool Valid
         {
-            get { return Subject != null && Subject.Valid && Window != null && Window.Valid &&
-                TailPosition >= 0 && NoComposition && NoIntervention && !String.IsNullOrWhiteSpace(InputDigest); }
-        }
-
-        internal bool ReadyForFill
-        {
-            get { return BaseReady && EmptyInput; }
-        }
-
-        internal bool ReadyAfterFill(SingleTestText text)
-        {
-            return BaseReady && !EmptyInput && text != null && InputDigest == text.Digest;
+            get { return explicitAssistant && Window != null && Window.Valid && Identity != null && Identity.Valid &&
+                Revoked.CanBeCanceled && !Revoked.IsCancellationRequested && ExpiresUtc.Kind == DateTimeKind.Utc; }
         }
     }
 
-    internal sealed class SingleTestEcho
+    internal sealed class EditorProof
     {
-        internal readonly SingleTestSubject Subject;
-        internal readonly SingleTestWindow Window;
-        internal readonly SingleTestEchoKind Kind;
+        internal readonly Guid ControlPair, Anchor;
+        internal readonly long Tail;
+        internal readonly bool Empty, Exact, Safe;
+
+        internal EditorProof(Guid controlPair, Guid anchor, long tail, string input, bool uniqueVisibleControls,
+            bool focused, bool noComposition, bool noIntervention, bool exclusive, bool noDialog)
+        {
+            ControlPair = controlPair; Anchor = anchor; Tail = tail;
+            Empty = input == String.Empty; Exact = input == SingleTestMachine.FixedBody;
+            Safe = uniqueVisibleControls && focused && noComposition && noIntervention && exclusive && noDialog &&
+                controlPair != Guid.Empty && anchor != Guid.Empty && tail > 0;
+        }
+
+        internal bool SameAnchor(EditorProof other)
+        {
+            return other != null && ControlPair == other.ControlPair && Anchor == other.Anchor && Tail == other.Tail;
+        }
+    }
+
+    internal sealed class EchoProof
+    {
+        internal readonly IdentityProof Identity;
+        internal readonly WindowBinding Window;
+        internal readonly Guid PriorAnchor;
         internal readonly long Position;
-        internal readonly bool FromSelf;
-        internal readonly bool Unique;
-        internal readonly string BodyDigest;
+        internal readonly int Added;
+        internal readonly bool FromSelf, Exact, Continuous, NoIntervention;
+        internal readonly Delivery Status;
 
-        internal SingleTestEcho(SingleTestSubject subject, SingleTestWindow window, SingleTestEchoKind kind,
-            long position, bool fromSelf, bool unique, string bodyDigest)
+        internal EchoProof(IdentityProof identity, WindowBinding window, Guid priorAnchor, long position,
+            int added, bool fromSelf, string body, bool continuous, bool noIntervention, Delivery status)
         {
-            if (subject == null || !subject.Valid || window == null || !window.Valid || position < 0 ||
-                String.IsNullOrWhiteSpace(bodyDigest)) throw new ArgumentException("无效单次测试回显");
-            Subject = subject;
-            Window = window;
-            Kind = kind;
-            Position = position;
-            FromSelf = fromSelf;
-            Unique = unique;
-            BodyDigest = bodyDigest;
+            Identity = identity; Window = window; PriorAnchor = priorAnchor; Position = position;
+            Added = added; FromSelf = fromSelf; Exact = body == SingleTestMachine.FixedBody;
+            Continuous = continuous; NoIntervention = noIntervention; Status = status;
         }
     }
 
     internal sealed class SingleTestGrant
     {
-        internal readonly Guid Id;
-        internal readonly SingleTestSubject Subject;
-        internal readonly SingleTestWindow Window;
-        internal readonly string BodyDigest;
-        internal readonly DateTime IssuedUtc;
-        internal readonly DateTime ExpiresUtc;
-        internal readonly Guid ProcessEpoch;
-        private SingleTestGrantState state;
-
-        internal SingleTestGrant(Guid id, SingleTestSubject subject, SingleTestWindow window,
-            SingleTestText text, DateTime issuedUtc, DateTime expiresUtc, Guid processEpoch)
-        {
-            if (id == Guid.Empty || subject == null || !subject.Valid || window == null || !window.Valid ||
-                text == null || !text.Matches(SingleTestText.Fixed) || issuedUtc.Kind != DateTimeKind.Utc ||
-                expiresUtc.Kind != DateTimeKind.Utc || expiresUtc <= issuedUtc || processEpoch == Guid.Empty)
-                throw new ArgumentException("无效单次测试授权");
-            Id = id;
-            Subject = subject;
-            Window = window;
-            BodyDigest = text.Digest;
-            IssuedUtc = issuedUtc;
-            ExpiresUtc = expiresUtc;
-            ProcessEpoch = processEpoch;
-            state = SingleTestGrantState.Unused;
-        }
-
-        internal SingleTestGrantState State
-        {
-            get { return state; }
-        }
-
-        internal bool Activate(Guid processEpoch)
-        {
-            if (state != SingleTestGrantState.Unused || ProcessEpoch != processEpoch) return false;
-            state = SingleTestGrantState.Active;
-            return true;
-        }
-
-        internal bool Terminate()
-        {
-            if (state == SingleTestGrantState.Terminal) return false;
-            state = SingleTestGrantState.Terminal;
-            return true;
-        }
-
-        internal bool Expired(ISingleTestClock clock)
-        {
-            DateTime now = clock.UtcNow;
-            return now.Kind != DateTimeKind.Utc || now < IssuedUtc || now >= ExpiresUtc;
-        }
-    }
-
-    internal sealed class SingleTestOutcome
-    {
-        internal readonly SingleTestState State;
-        internal readonly SingleTestBlock Block;
-        internal readonly SingleTestEcho Echo;
-        internal readonly bool Consumed;
-
-        internal SingleTestOutcome(SingleTestState state, SingleTestBlock block, SingleTestEcho echo, bool consumed)
-        {
-            State = state;
-            Block = block;
-            Echo = echo;
-            Consumed = consumed;
-        }
-
-        internal bool Success
-        {
-            get { return State == SingleTestState.Succeeded; }
-        }
+        internal readonly Guid Operation;
+        internal SingleTestGrant(Guid operation) { Operation = operation; }
     }
 }

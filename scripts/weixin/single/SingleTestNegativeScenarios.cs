@@ -1,234 +1,138 @@
+#if SINGLE_OFFLINE
 using System;
 using System.Threading;
-using System.Threading.Tasks;
+using Device = IMHelper.WeixinDevice.SingleTest.SyntheticSingleTestDevice;
 
 namespace IMHelper.WeixinDevice.SingleTest
 {
     internal static partial class SingleTestSuite
     {
-        private static bool Throws(Action action)
+        private static void Refusals()
         {
-            try
+            using (var device = new Device())
             {
-                action();
-                return false;
+                var machine = new SingleTestMachine(device, device.Sandbox);
+                Check(machine.Issue(Guid.Empty, device.Select()) == null);
+                Check(machine.Issue(Guid.NewGuid(), device.Select("其他")) == null);
+                Check(machine.Issue(Guid.NewGuid(), device.Select(group: true)) == null);
+                Check(machine.Issue(Guid.NewGuid(), device.Select(confirmed: false)) == null);
+                Check(machine.Issue(Guid.NewGuid(), device.Select(seconds: -1)) == null);
+                device.Window = Device.Binding(handle: 0);
+                Check(machine.Issue(Guid.NewGuid(), device.Select()) == null);
+                Check(device.Foregrounds == 0);
             }
-            catch (ArgumentException)
-            {
-                return true;
-            }
+            Deny(device => device.Foreground = false, noBinding: true, noIdentity: true, noRead: true);
+            foreach (var binding in new[] { Device.Binding(2), Device.Binding(pid: 8), Device.Binding(thread: 8),
+                Device.Binding(start: 8), Device.Binding(lifetime: 8), Device.Binding(focus: 8) })
+                Deny(device => device.Window = binding, noIdentity: true, noRead: true);
+            Deny(device => device.Identity = null, noRead: true);
+            Deny(device => device.Identity = new IdentityProof(IdentitySource.Unknown, device.Identity.AccountKey,
+                device.Identity.SessionKey, device.Identity.ConversationKey), noRead: true);
+            Deny(device => device.Identity = new IdentityProof(IdentitySource.IndependentAssistant, Guid.NewGuid(),
+                device.Identity.SessionKey, device.Identity.ConversationKey), noRead: true);
+            Deny(device => device.Identity = new IdentityProof(IdentitySource.IndependentAssistant,
+                device.Identity.AccountKey, Guid.NewGuid(), device.Identity.ConversationKey), noRead: true);
+            Deny(device => device.Identity = new IdentityProof(IdentitySource.IndependentAssistant,
+                device.Identity.AccountKey, device.Identity.SessionKey, Guid.NewGuid()), noRead: true);
+            Deny(device => device.Draft = " ");
+            Deny(device => device.Draft = null);
+            Deny(device => device.Draft = SingleTestMachine.FixedBody);
+            Deny(device => device.Unique = false);
+            Deny(device => device.Focused = false);
+            Deny(device => device.ClearIme = false);
+            Deny(device => device.Uninterrupted = false);
+            Deny(device => device.Exclusive = false);
+            Deny(device => device.NoDialog = false);
+            Deny(device => device.Anchor = Guid.Empty);
+            Deny(device => device.BeforeFill = () => device.Draft = " ");
+            Deny(device => device.BeforeFill = () => device.Window = Device.Binding(focus: 99));
+            Deny(device => device.BeforeFill = () => device.Stop.Cancel());
+            Deny(device => device.AfterFill = () => device.Draft += " ", 1);
+            Deny(device => device.AfterFill = () => device.Tail++, 1);
+            Deny(device => device.AfterFill = () => { throw new InvalidOperationException(); }, 1);
+            DenyCommit(device => device.Draft += " ");
+            DenyCommit(device => device.Pair = Guid.NewGuid());
+            DenyCommit(device => device.Anchor = Guid.NewGuid());
+            DenyCommit(device => device.Stop.Cancel());
+            DenyCommit(device => device.BeforeInvoke = () => device.ClearIme = false);
+            DenyCommit(device => device.BeforeInvoke = () => device.Uninterrupted = false);
+            DenyCommit(device => device.BeforeInvoke = () => device.Identity = null);
+            DenyCommit(device => device.BeforeInvoke = () => device.Foreground = false);
         }
 
-        private static void Negative()
+        private static void Deny(Action<Device> change, int fills = 0, bool noBinding = false,
+            bool noIdentity = false, bool noRead = false)
         {
-            DuplicateAndExpiry();
-            ObjectAndWindow();
-            DraftCompositionIntervention();
-            DeviceFailures();
-            CommitFailures();
-            EchoFailures();
-            RestartAndConcurrency();
-            PersistentConsumption();
-        }
-
-        private static void DuplicateAndExpiry()
-        {
-            using (var stop = new CancellationTokenSource())
+            using (var device = new Device())
             {
-                var clock = new TestClock { UtcNow = BaseUtc };
-                var subject = Subject("duplicate");
-                var window = Window("duplicate", 7);
-                var device = new SyntheticSingleTestDevice(subject, window);
-                var machine = NewMachine(device, clock, TimeSpan.FromMilliseconds(20));
-                Guid operation = Guid.NewGuid();
-                SingleTestGrant grant = Issue(machine, clock, operation, subject, window);
-                Check(grant != null && machine.Issue(operation, subject, window,
-                    clock.UtcNow.AddMinutes(1)) == null, "duplicate-operation");
-
-                clock.UtcNow = clock.UtcNow.AddMinutes(2);
-                SingleTestOutcome expired = machine.Prepare(grant, stop.Token);
-                Check(expired.State == SingleTestState.Rejected &&
-                    expired.Block == SingleTestBlock.Expired, "expired");
-                Check(device.Reads == 0 && device.Fills == 0, "expired-no-access");
-            }
-        }
-
-        private static void ObjectAndWindow()
-        {
-            Check(Throws(delegate {
-                new SingleTestSubject(SingleTestChatKind.None,
-                    SingleTestFingerprint.Text("a"), SingleTestFingerprint.Text("s"),
-                    SingleTestFingerprint.Text("c"));
-            }), "wrong-kind");
-            Check(Throws(delegate {
-                new SingleTestWindow("", 7, true);
-            }), "wrong-window-binding");
-
-            using (var stop = new CancellationTokenSource())
-            {
-                var clock = new TestClock { UtcNow = BaseUtc };
-                var grantSubject = Subject("grant");
-                var grantWindow = Window("grant", 7);
-                var device = new SyntheticSingleTestDevice(Subject("device"), Window("device", 8));
-                var machine = NewMachine(device, clock, TimeSpan.FromMilliseconds(20));
-                SingleTestGrant grant = Issue(machine, clock, Guid.NewGuid(), grantSubject, grantWindow);
-                SingleTestOutcome outcome = machine.Prepare(grant, stop.Token);
-                Check(outcome.State == SingleTestState.Blocked && device.Fills == 0, "window-mismatch");
-                Check(machine.Prepare(grant, stop.Token).State == SingleTestState.Rejected,
-                    "window-mismatch-reuse");
-            }
-        }
-
-        private static void AssertPrepareBlocked(bool dirty, bool composition, bool intervention,
-            string code)
-        {
-            using (var stop = new CancellationTokenSource())
-            {
-                var clock = new TestClock { UtcNow = BaseUtc };
-                var subject = Subject(code);
-                var window = Window(code, 7);
-                var device = new SyntheticSingleTestDevice(subject, window);
-                device.EmptyInput = !dirty;
-                device.NoComposition = composition;
-                device.NoIntervention = intervention;
-                if (dirty) device.InputDigest = SingleTestFingerprint.Text("draft");
-                var machine = NewMachine(device, clock, TimeSpan.FromMilliseconds(20));
-                SingleTestGrant grant = Issue(machine, clock, Guid.NewGuid(), subject, window);
-                SingleTestOutcome outcome = machine.Prepare(grant, stop.Token);
-                Check(outcome.State == SingleTestState.Blocked && outcome.Consumed, code);
-                Check(device.Fills == 0 && device.Invokes == 0, code + "-no-write");
-                Check(machine.Prepare(grant, stop.Token).State == SingleTestState.Rejected,
-                    code + "-reuse");
+                var machine = new SingleTestMachine(device, device.Sandbox);
+                var grant = machine.Issue(Guid.NewGuid(), device.Select());
+                Check(grant != null);
+                change(device);
+                Check(machine.Prepare(grant) != SingleTestState.Prepared);
+                Check(!noBinding || device.Bindings == 0);
+                Check(!noIdentity || device.Identities == 0);
+                Check(!noRead || device.Reads == 0);
+                Check(machine.Prepare(grant) == SingleTestState.Rejected);
+                Check(machine.CommitAsync(grant).Result == SingleTestState.Rejected);
+                Check(device.Fills == fills && device.Invokes == 0);
             }
         }
 
-        private static void DraftCompositionIntervention()
+        private static void DenyCommit(Action<Device> change)
         {
-            AssertPrepareBlocked(true, true, true, "dirty-input");
-            AssertPrepareBlocked(false, false, true, "composition");
-            AssertPrepareBlocked(false, true, false, "intervention");
-        }
-
-        private static void AssertPrepareFailure(Action<SyntheticSingleTestDevice> configure,
-            int expectedFills, string code)
-        {
-            using (var stop = new CancellationTokenSource())
+            using (var device = new Device())
             {
-                var clock = new TestClock { UtcNow = BaseUtc };
-                var subject = Subject(code);
-                var window = Window(code, 7);
-                var device = new SyntheticSingleTestDevice(subject, window);
-                configure(device);
-                var machine = NewMachine(device, clock, TimeSpan.FromMilliseconds(20));
-                SingleTestGrant grant = Issue(machine, clock, Guid.NewGuid(), subject, window);
-                SingleTestOutcome outcome = machine.Prepare(grant, stop.Token);
-                Check(outcome.State == SingleTestState.Blocked && outcome.Consumed, code);
-                Check(device.Fills == expectedFills && device.Invokes == 0, code + "-count");
-                Check(machine.Prepare(grant, stop.Token).State == SingleTestState.Rejected,
-                    code + "-reuse");
+                var machine = new SingleTestMachine(device, device.Sandbox);
+                var grant = machine.Issue(Guid.NewGuid(), device.Select());
+                Check(machine.Prepare(grant) == SingleTestState.Prepared);
+                change(device);
+                Check(machine.CommitAsync(grant).Result != SingleTestState.Succeeded);
+                Check(machine.CommitAsync(grant).Result == SingleTestState.Rejected);
+                Check(device.Invokes == 0 && device.Observes == 0);
             }
         }
 
-        private static void DeviceFailures()
+        private static void Echoes()
         {
-            AssertPrepareFailure(delegate(SyntheticSingleTestDevice device) {
-                device.ReadThrows = true;
-            }, 0, "read-throw");
-            AssertPrepareFailure(delegate(SyntheticSingleTestDevice device) {
-                device.FillThrows = true;
-            }, 1, "fill-throw");
-            AssertPrepareFailure(delegate(SyntheticSingleTestDevice device) {
-                device.FillResult = false;
-            }, 1, "fill-false");
-            AssertPrepareFailure(delegate(SyntheticSingleTestDevice device) {
-                device.ReadbackDigest = SingleTestFingerprint.Text("wrong");
-            }, 1, "readback-mismatch");
+            Observe(device => device.Result(position: 10));
+            Observe(device => device.Result(added: 2));
+            Observe(device => device.Result(self: false));
+            Observe(device => device.Result(continuous: false));
+            Observe(device => device.Result(uninterrupted: false));
+            Observe(device => device.Result(body: SingleTestMachine.FixedBody + " "));
+            Observe(device => device.Result(anchor: Guid.NewGuid()));
+            Observe(device => device.Result(window: Device.Binding(lifetime: 8)));
+            Observe(device => device.Result(identity: new IdentityProof(IdentitySource.IndependentAssistant,
+                Guid.NewGuid(), device.Identity.SessionKey, device.Identity.ConversationKey)));
+            Observe(device => device.Result(Delivery.Unknown));
+            Observe(device => device.Result(Delivery.FailureMarker), SingleTestState.Failed);
+            Observe(device => null);
+            Observe(device => { device.Foreground = false; return device.Result(); });
+            Observe(device => { throw new InvalidOperationException(); });
+            Observe(device => { Thread.Sleep(80); return device.Result(); }, timeout: 40);
+            Observe(device => device.Result(Delivery.Pending, 0, 10), timeout: 40);
+            Observe(device => device.Observes == 1 ? device.Result(Delivery.Pending, 0, 10) : device.Result(),
+                SingleTestState.Succeeded);
+            Observe(device => device.Result(), throwOnInvoke: true);
         }
 
-        private static void CommitFailures()
+        private static void Observe(Func<Device, EchoProof> observed, SingleTestState expected = SingleTestState.Unknown,
+            int timeout = 10000, bool throwOnInvoke = false)
         {
-            using (var stop = new CancellationTokenSource())
+            using (var device = new Device())
             {
-                var clock = new TestClock { UtcNow = BaseUtc };
-                var subject = Subject("cancel");
-                var window = Window("cancel", 7);
-                var device = new SyntheticSingleTestDevice(subject, window);
-                device.Echo = SuccessEcho(subject, window, device.TailPosition);
-                var machine = NewMachine(device, clock, TimeSpan.FromMilliseconds(20));
-                Guid operation = Guid.NewGuid();
-                SingleTestGrant grant = Issue(machine, clock, operation, subject, window);
-                Check(machine.Prepare(grant, stop.Token).State == SingleTestState.Prepared, "cancel-prepare");
-                machine.Cancel(operation);
-                Check(machine.CommitAsync(grant, stop.Token).Result.State == SingleTestState.Rejected &&
-                    device.Invokes == 0, "cancel-before-commit");
-            }
-
-            using (var stop = new CancellationTokenSource())
-            {
-                var clock = new TestClock { UtcNow = BaseUtc };
-                var subject = Subject("stopped");
-                var window = Window("stopped", 7);
-                var device = new SyntheticSingleTestDevice(subject, window);
-                device.Echo = SuccessEcho(subject, window, device.TailPosition);
-                var machine = NewMachine(device, clock, TimeSpan.FromMilliseconds(20));
-                SingleTestGrant grant = Issue(machine, clock, Guid.NewGuid(), subject, window);
-                Check(machine.Prepare(grant, stop.Token).State == SingleTestState.Prepared, "stop-prepare");
-                stop.Cancel();
-                Check(machine.CommitAsync(grant, stop.Token).Result.State == SingleTestState.Rejected &&
-                    device.Invokes == 0, "stop-before-commit");
-            }
-
-            using (var stop = new CancellationTokenSource())
-            {
-                var clock = new TestClock { UtcNow = BaseUtc };
-                var subject = Subject("foreign");
-                var window = Window("foreign", 7);
-                var device = new SyntheticSingleTestDevice(subject, window);
-                device.Echo = SuccessEcho(subject, window, device.TailPosition);
-                var machine = NewMachine(device, clock, TimeSpan.FromMilliseconds(20));
-                SingleTestGrant grant = Issue(machine, clock, Guid.NewGuid(), subject, window);
-                SingleTestGrant foreign = Issue(machine, clock, Guid.NewGuid(), subject, window);
-                Check(machine.Prepare(grant, stop.Token).State == SingleTestState.Prepared, "foreign-prepare");
-                Check(machine.CommitAsync(foreign, stop.Token).Result.State == SingleTestState.Rejected &&
-                    device.Invokes == 0, "wrong-operation");
-            }
-
-            AssertCommitFailure(delegate(SyntheticSingleTestDevice device) {
-                device.InvokeResult = false;
-            }, SingleTestState.Blocked, "invoke-false");
-            AssertCommitFailure(delegate(SyntheticSingleTestDevice device) {
-                device.InvokeThrows = true;
-            }, SingleTestState.Blocked, "invoke-throw");
-            AssertCommitFailure(delegate(SyntheticSingleTestDevice device) {
-                device.ObserveNullsBeforeEcho = 1000;
-            }, SingleTestState.Unknown, "observe-timeout");
-            AssertCommitFailure(delegate(SyntheticSingleTestDevice device) {
-                device.ObserveThrows = true;
-            }, SingleTestState.Blocked, "observe-throw");
-        }
-
-        private static void AssertCommitFailure(Action<SyntheticSingleTestDevice> configure,
-            SingleTestState expectedState, string code)
-        {
-            using (var stop = new CancellationTokenSource())
-            {
-                var clock = new TestClock { UtcNow = BaseUtc };
-                var subject = Subject(code);
-                var window = Window(code, 7);
-                var device = new SyntheticSingleTestDevice(subject, window);
-                device.Echo = SuccessEcho(subject, window, device.TailPosition);
-                var machine = NewMachine(device, clock, TimeSpan.FromMilliseconds(25));
-                SingleTestGrant grant = Issue(machine, clock, Guid.NewGuid(), subject, window);
-                Check(machine.Prepare(grant, stop.Token).State == SingleTestState.Prepared,
-                    code + "-prepare");
-                configure(device);
-                SingleTestOutcome outcome = machine.CommitAsync(grant, stop.Token).Result;
-                Check(outcome.State == expectedState && outcome.Consumed, code);
-                Check(device.Invokes == 1, code + "-single-invoke");
-                Check(machine.CommitAsync(grant, stop.Token).Result.State == SingleTestState.Rejected,
-                    code + "-reuse");
+                var machine = new SingleTestMachine(device, device.Sandbox, timeout);
+                var grant = machine.Issue(Guid.NewGuid(), device.Select());
+                Check(machine.Prepare(grant) == SingleTestState.Prepared);
+                device.Echo = () => observed(device);
+                if (throwOnInvoke) device.AfterInvoke = () => { throw new InvalidOperationException(); };
+                Check(machine.CommitAsync(grant).Result == expected);
+                Check(machine.CommitAsync(grant).Result == SingleTestState.Rejected);
+                Check(device.Invokes == 1 && device.Observes == (throwOnInvoke ? 0 : expected == SingleTestState.Succeeded ? 2 : 1));
+                Check(new SingleTestMachine(device, device.Sandbox).Issue(Guid.NewGuid(), device.Select()) == null);
             }
         }
-
     }
 }
+#endif
