@@ -89,6 +89,8 @@ namespace IMHelper.Replies
             this.post = post;
         }
 
+        internal bool ConfigurationCurrent(Guid revision) { return store.Read().Revision == revision; }
+
         public ReplyPreview Preview(ReplyContext context)
         {
             ReplyStore.State state;

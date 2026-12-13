@@ -14,7 +14,7 @@ namespace IMHelper.Replies
 {
     internal sealed class ManagedGrant : IDisposable
     {
-        private readonly DesktopScope scope;
+        internal readonly DesktopScope Scope;
         private readonly string plugin, speaker;
         private readonly IntPtr window;
         private readonly long binding;
@@ -27,13 +27,12 @@ namespace IMHelper.Replies
         internal readonly Guid Configuration;
         internal readonly string Evidence;
         internal readonly CloudReplyService Service;
-        internal Guid Completed { get; set; }
         internal bool Busy { get; set; }
 
         internal ManagedGrant(DesktopTurn turn, Guid configuration, string evidence, CloudReplyService service,
             TimeSpan duration)
         {
-            scope = turn.Scope;
+            Scope = turn.Scope;
             window = turn.Window;
             plugin = turn.Identity.Plugin;
             speaker = turn.Identity.Speaker;
@@ -43,7 +42,7 @@ namespace IMHelper.Replies
             Configuration = configuration;
             Evidence = evidence;
             Service = service;
-            lifetime = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop);
+            lifetime = CancellationTokenSource.CreateLinkedTokenSource(Scope.Stop);
             lifetime.CancelAfter(duration);
             Stop = lifetime.Token;
         }
@@ -60,7 +59,7 @@ namespace IMHelper.Replies
         internal bool Matches(DesktopTurn turn)
         {
             return !Stop.IsCancellationRequested && age.Elapsed < TimeSpan.FromMinutes(30) && turn != null &&
-                turn.Scope == scope && turn.Window == window && Verified(turn) && turn.Identity.Plugin == plugin &&
+                turn.Scope == Scope && turn.Window == window && Verified(turn) && turn.Identity.Plugin == plugin &&
                 turn.Identity.Binding == binding && turn.Identity.Speaker == speaker;
         }
 
@@ -74,7 +73,6 @@ namespace IMHelper.Replies
             attempts++;
             round = turn.Identity.Round;
             revision = turn.Identity.Revision;
-            Completed = Guid.Empty;
             Busy = true;
             return true;
         }
