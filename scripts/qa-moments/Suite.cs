@@ -54,6 +54,8 @@ public static partial class Replay
         Scenario("T16.repeat", Repeat);
         Scenario("T17.gate", Handoff);
         Scenario("T17.suggestion", Suggestion);
+        Scenario("T24.intent", IntentCases);
+        Scenario("T24.copy", Copy);
         return Results.ToArray();
     }
 

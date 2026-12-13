@@ -44,8 +44,8 @@ try {
     }
     $files = @('Moments/Feed','Moments/Archive','Moments/Daily','Moments/FollowUp',
         'Moments/Window/Cell','Moments/Window/Poll','App/DesktopGate','App/Ports','Timeline',
-        'Moments/PrivateSuggestion') | ForEach-Object { Join-Path $run "observer/$_.cs" }
-    foreach ($file in @('Suite.cs','Increment.cs','Handoff.cs','Suggestion.cs')) {
+        'Moments/PrivateSuggestion','Moments/UI/Center') | ForEach-Object { Join-Path $run "observer/$_.cs" }
+    foreach ($file in @('Suite.cs','Increment.cs','Handoff.cs','Suggestion.cs','Comments.cs','Controls.cs')) {
         $source = Join-Path $PSScriptRoot $file
         $files += $source
         Report "suite=$file sha256=$((Get-FileHash -LiteralPath $source).Hash)"
