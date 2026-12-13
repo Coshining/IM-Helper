@@ -72,12 +72,14 @@ internal static class ReadOnlyChecks
             "expected=rebind actualGeneration=" + sameName.Generation + " added=" + sameName.Added);
     }
 
+    [STAThread]
     private static int Main()
     {
         try
         {
             Counts();
             Binding();
+            WindowChecks.Run();
             Console.WriteLine("summary pass={0} fail={1}", passed, failed);
             return failed == 0 ? 0 : 2;
         }
