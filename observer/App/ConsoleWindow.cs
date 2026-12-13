@@ -120,7 +120,8 @@ namespace IMHelper.App
             settings.Enabled = value == null;
             Consent.Checked = false;
             if (value == null) return;
-            if (AssistantOnly || value.AuthorizedWindow != IntPtr.Zero)
+            if (AssistantOnly || value.AuthorizedWindow != IntPtr.Zero || value.SelectedWindow != null ||
+                (!value.Synthetic && value.Contact == "文件传输助手"))
             {
                 if (modules.Pages.ContainsKey("微信设备"))
                 {

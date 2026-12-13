@@ -226,7 +226,7 @@ namespace IMHelper.App
         internal DesktopModules()
         {
             RegisterMemory(); RegisterReplies(); RegisterDecisions(); RegisterKnowledge();
-            RegisterSkill(); RegisterTraining(); RegisterMoments(); RegisterWeixin(); RegisterPlugins();
+            RegisterSkill(); RegisterTraining(); RegisterMoments(); RegisterWeixin(); RegisterPlugins(); RegisterDiagnostics();
         }
 
         partial void RegisterMemory();
@@ -238,5 +238,6 @@ namespace IMHelper.App
         partial void RegisterMoments();
         partial void RegisterWeixin();
         partial void RegisterPlugins();
+        partial void RegisterDiagnostics();
     }
 }

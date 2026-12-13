@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -33,6 +35,7 @@ internal static class DesktopCheck
                     CheckGate();
                     CheckSelection();
                     CheckRestricted();
+                    CheckDiagnostics();
                     CheckPositions();
                     VerifyHost(stop);
                 }
@@ -132,6 +135,39 @@ internal static class DesktopCheck
         {
             alive = false; Require(!selection.Valid, "destroy");
             alive = true; Require(!selection.Valid, "recycled");
+        }
+    }
+
+    private static void CheckDiagnostics()
+    {
+        string root = Path.Combine(Audit.Root, "fixture-" + Guid.NewGuid().ToString("N"));
+        string logs = Directory.CreateDirectory(Path.Combine(root, "logs")).FullName;
+        File.WriteAllText(Path.Combine(logs, "observer.log"), "fixture-secret");
+        File.WriteAllText(Path.Combine(logs, "private.log"), "fixture-other");
+        using (var stop = new CancellationTokenSource())
+        {
+            var scope = new DesktopScope("fixture", "peer", false, false, stop.Token);
+            int confirmations = 0;
+            string reviewed = null;
+            using (var page = new DiagnosticPage(scope, root, (owner, text) => {
+                reviewed = text;
+                if (++confirmations == 3) stop.Cancel();
+                return confirmations > 1;
+            }))
+            {
+                Require(page.Details.ReadOnly && page.Details.Text.Contains("observer.log") &&
+                    !page.Details.Text.Contains("private.log") && !page.Details.Text.Contains("fixture-secret"), "diagnostic-preview");
+                page.Export.PerformClick();
+                Require(confirmations == 1 && Directory.GetFiles(logs, "*.zip").Length == 0, "diagnostic-cancel");
+                page.Export.PerformClick();
+                var packages = Directory.GetFiles(logs, "*.zip");
+                Require(packages.Length == 1 && page.Status.Text.Contains("logs/") && !page.Status.Text.Contains(root), "diagnostic-path");
+                using (var archive = ZipFile.OpenRead(packages[0]))
+                using (var reader = new StreamReader(archive.GetEntry("diagnostic-preview.txt").Open()))
+                    Require(archive.Entries.Count == 2 && reviewed == reader.ReadToEnd(), "diagnostic-approved-preview");
+                page.Export.PerformClick();
+                Require(confirmations == 3 && Directory.GetFiles(logs, "*.zip").Length == 1, "diagnostic-revoked");
+            }
         }
     }
 
