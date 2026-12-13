@@ -65,6 +65,11 @@ namespace IMHelper.App
         {
             if (turn != null) For(turn.Scope).Invalidate(turn);
         }
+        internal bool RevokeSource(DesktopScope scope, string sourceId)
+        {
+            DecisionEngine engine = Account(scope);
+            return engine.RevokeSource(scope.Contact, sourceId);
+        }
         public void Pause()
         {
             foreach (var engine in accounts.Values) engine.StopAll(IMHelper.Decisions.Pause.Global);

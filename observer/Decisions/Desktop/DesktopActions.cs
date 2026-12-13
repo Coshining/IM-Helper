@@ -156,6 +156,10 @@ namespace IMHelper.App
                 {
                     if (lease == null || !lease.Valid || !Live(turn)) return "等待安全桌面";
                     if (managed && !Authorized(turn, context)) { HandOff(turn, "授权已撤销"); return "授权已撤销"; }
+                    var checkedState = engine.Read(state.Target.Chat);
+                    if (checkedState == null || checkedState.Intent != state.Intent || !lease.Valid ||
+                        stop.IsCancellationRequested || clock.UtcNow < checkedState.DueUtc ||
+                        checkedState.Status != (managed ? Stage.Countdown : Stage.Confirmed)) return "意图已失效";
                     var connector = driver.Prepare(turn, state.Intent, state.Preview, stop);
                     var fresh = Inspect(turn);
                     if (!lease.Valid || !Live(turn) || Validate(turn, fresh) != null || fresh.HostCheck == null ||

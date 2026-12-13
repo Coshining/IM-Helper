@@ -80,7 +80,7 @@ namespace IMHelper.Decisions
             dirty = true;
             if (status == Stage.Echoed)
             {
-                session.Record.ClosedRound = operation.Target.Round;
+                session.Record.ClosedRound = Math.Max(session.Record.ClosedRound, operation.Target.Round);
                 session.Record.Items.RemoveAll(item => item.Target.Matches(operation.Target));
                 session.Reason = "界面已回显，不代表送达";
             }

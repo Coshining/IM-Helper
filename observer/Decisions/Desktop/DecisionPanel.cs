@@ -30,7 +30,7 @@ namespace IMHelper.App
             Add(buttons, "本人已回复", () => Decide(Choice.AlreadyHandled));
             Controls.Add(buttons);
             Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(540, 0), Text =
-                "仅显示当前账号与会话。请返回已核验的会话，预览对象和最终正文后逐条批准。此页不会发送。\n托管只处理新问候与致谢，5 秒内可接管；重大事项立即暂停。" });
+                "仅显示当前账号与会话。请返回已核验的会话，预览对象和最终正文后逐条批准。此页不会发送。\n托管只处理授权范围内的新来信，5 秒内可接管；重大事项立即暂停。" });
             list.SelectedIndexChanged += delegate { SelectItem(); };
             RefreshItems();
         }

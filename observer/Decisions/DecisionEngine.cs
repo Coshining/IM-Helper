@@ -202,8 +202,8 @@ namespace IMHelper.Decisions
                     !session.Record.Items.Any(item => item.SourceId == sourceId)) return false;
                 session.Invalidate("原来源已撤销，请重新核对", true);
                 session.Turn = null;
-                session.Record.Items.Clear();
-                session.Record.ClosedRound = session.Target.Round;
+                session.Record.Items.RemoveAll(item => item.SourceId == sourceId);
+                session.Record.ClosedRound = Math.Max(session.Record.ClosedRound, session.Target.Round);
                 dirty = true;
                 return true;
             });
@@ -242,7 +242,7 @@ namespace IMHelper.Decisions
                 if (reason == Intervention.Replied && session.Record.Unsettled == null)
                 {
                     session.Record.ClosedRound = target.Round;
-                    session.Record.Items.Clear();
+                    session.Record.Items.RemoveAll(item => item.Target.Matches(target));
                     session.Record.Status = session.State = Stage.Handled;
                     dirty = true;
                 }
