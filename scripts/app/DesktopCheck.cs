@@ -156,12 +156,19 @@ internal static class DesktopCheck
                 right.Bind(scope, frame(2, 3, 15), () => true, false);
                 Require(count == 1 && left.Current != null && right.Current != null && right.Body.Text == left.Body.Text, "dual-display");
                 Require(left.Commands[DesktopAction.Manage].Enabled && !right.Commands[DesktopAction.Manage].Enabled, "single-owner");
+                var ahead = frame(2, 4, 16);
+                right.Bind(scope, new ObservedChat(ahead.View, ahead.Window, ahead.Generation, true, ahead.Identity), () => true, false);
+                Require(count == 1 && modules.OwnsPosition(left.Current) && !modules.OwnsPosition(right.Current), "baseline-first");
+                left.Bind(scope, frame(1, 3, 16), () => true, true);
+                Require(count == 2 && modules.OwnsPosition(left.Current) && !modules.OwnsPosition(right.Current), "continuous-live");
                 right.Bind(scope, frame(2, 4, 16), () => true, false);
-                Require(count == 2 && right.Commands[DesktopAction.Manage].Enabled && !modules.OwnsPosition(left.Current), "same-text-new-position");
+                Require(count == 2 && !right.Commands[DesktopAction.Manage].Enabled, "no-baseline-replay");
+                right.Bind(scope, frame(2, 5, 17), () => true, false);
+                Require(count == 3 && right.Commands[DesktopAction.Manage].Enabled && !modules.OwnsPosition(left.Current), "same-text-new-position");
                 left.Bind(scope, frame(1, 5, 14), () => true, false);
-                Require(count == 2 && !left.Commands[DesktopAction.Confirm].Enabled, "older-position");
+                Require(count == 3 && !left.Commands[DesktopAction.Confirm].Enabled, "older-position");
                 left.Bind(scope, frame(1, 6, 0), () => true, false);
-                Require(count == 2 && left.Copy.Enabled && !left.Commands[DesktopAction.Manage].Enabled, "no-anchor");
+                Require(count == 3 && left.Copy.Enabled && !left.Commands[DesktopAction.Manage].Enabled, "no-anchor");
             }
         }
     }

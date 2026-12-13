@@ -158,8 +158,28 @@ namespace IMHelper.App
             if (notify != null) notify(scope);
         }
 
-        private readonly Dictionary<Tuple<string, string, string, bool>, long> positions =
-            new Dictionary<Tuple<string, string, string, bool>, long>();
+        private sealed class PositionOwner
+        {
+            internal readonly long Position;
+            internal readonly Guid TurnId;
+            private readonly IntPtr window;
+            private readonly CancellationToken session, stop, revoked;
+
+            internal PositionOwner(DesktopTurn turn)
+            {
+                Position = turn.Identity.SourcePosition; TurnId = turn.Id; window = turn.Window;
+                session = turn.Scope.Stop; stop = turn.Stop; revoked = turn.Identity.Revoked;
+            }
+
+            internal bool OtherWindowActive(DesktopTurn turn)
+            {
+                return window != turn.Window && !session.IsCancellationRequested &&
+                    !stop.IsCancellationRequested && !revoked.IsCancellationRequested;
+            }
+        }
+
+        private readonly Dictionary<Tuple<string, string, string, bool>, PositionOwner> positions =
+            new Dictionary<Tuple<string, string, string, bool>, PositionOwner>();
 
         internal bool Publish(DesktopTurn turn)
         {
@@ -174,9 +194,10 @@ namespace IMHelper.App
             var key = Tuple.Create(proof.Plugin, proof.Account, proof.Contact, proof.Group);
             lock (positions)
             {
-                long latest;
-                if (positions.TryGetValue(key, out latest) && proof.SourcePosition <= latest) return false;
-                positions[key] = proof.SourcePosition;
+                PositionOwner latest;
+                if (positions.TryGetValue(key, out latest) && (proof.SourcePosition <= latest.Position ||
+                    (turn.Baseline && latest.OtherWindowActive(turn)))) return false;
+                positions[key] = new PositionOwner(turn);
             }
             if (Observed != null) Observed(turn);
             return OwnsPosition(turn);
@@ -187,8 +208,9 @@ namespace IMHelper.App
             if (turn == null || !turn.Verified) return false;
             var proof = turn.Identity;
             var key = Tuple.Create(proof.Plugin, proof.Account, proof.Contact, proof.Group);
-            long latest;
-            lock (positions) return positions.TryGetValue(key, out latest) && latest == proof.SourcePosition;
+            PositionOwner latest;
+            lock (positions) return positions.TryGetValue(key, out latest) && latest.TurnId == turn.Id &&
+                latest.Position == proof.SourcePosition;
         }
 
         internal void Enrich(DesktopTurn turn, ReplyContext context)
