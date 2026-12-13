@@ -30,6 +30,32 @@ namespace IMHelper.App
         internal readonly CancellationToken Stop;
         internal readonly IntPtr AuthorizedWindow;
         internal readonly WindowProof SelectedWindow;
+        private Func<string, CancellationToken> access;
+        internal string VerifiedPlugin { get; private set; }
+        internal Action<string, Func<bool>> RequestPrivacyCleanup { get; set; }
+
+        internal void Protect(Func<string, CancellationToken> check)
+        {
+            if (check == null || access != null || Synthetic || AuthorizedWindow != IntPtr.Zero || SelectedWindow != null)
+                throw new InvalidOperationException();
+            access = check;
+        }
+
+        internal CancellationToken PrivacyToken(string plugin)
+        {
+            if (Stop.IsCancellationRequested || String.IsNullOrWhiteSpace(plugin) ||
+                (VerifiedPlugin != null && VerifiedPlugin != plugin)) return new CancellationToken(true);
+            return access == null ? Stop : access(plugin);
+        }
+
+        internal bool CanAccess(string plugin) { return !PrivacyToken(plugin).IsCancellationRequested; }
+
+        internal bool BindPlugin(VerifiedIdentity proof)
+        {
+            if (proof == null || !proof.Valid(this)) return false;
+            VerifiedPlugin = proof.Plugin;
+            return true;
+        }
         internal DesktopScope(string account, string contact, bool group, bool synthetic, CancellationToken stop)
             : this(account, contact, group, synthetic, stop, IntPtr.Zero) { }
 
@@ -90,7 +116,8 @@ namespace IMHelper.App
         {
             return !Revoked.IsCancellationRequested && Revoked.CanBeCanceled && !scope.Synthetic &&
                 !String.IsNullOrWhiteSpace(Plugin) && Account == scope.Account && Contact == scope.Contact &&
-                Group == scope.Group && Binding > 0 && Round > 0 && Revision > 0 && recheck != null && recheck();
+                Group == scope.Group && Binding > 0 && Round > 0 && Revision > 0 && scope.CanAccess(Plugin) &&
+                recheck != null && recheck();
         }
     }
 
