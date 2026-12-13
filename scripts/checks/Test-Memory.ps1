@@ -539,6 +539,59 @@ static class MemoryChecks
     }
 #endif
 #if MEMORY_PRIVACY
+    static void Drain(string path)
+    {
+        var bridge = new MemoryBridge(path);
+        var app = new DesktopModules(bridge);
+        var registry = new PrivacyRegistry();
+        app.BindPrivacy(registry);
+        foreach (PrivacyModule module in Enum.GetValues(typeof(PrivacyModule)))
+            if (module != PrivacyModule.Memory) app.RegisterPrivacyDrain(module,target=>true);
+        var exact = PrivacyTarget.ForSession("test","a","id");
+        using (var stop = new CancellationTokenSource())
+        using (var privacy = new CancellationTokenSource())
+        {
+            var scope = new DesktopScope("a","id",false,false,stop.Token);
+            scope.Protect(plugin=>plugin == "test" ? privacy.Token : new CancellationToken(true));
+            Guid revision;
+            using (var record = new DesktopArchive(path,scope,"test","标题",true))
+            {
+                record.Service.Consent(record.Chat,true,true);
+                revision = record.Service.ReadHistory(record.Chat).Revision;
+            }
+            Check(!bridge.RequestCleanup(scope,"test",revision,()=>true),"no host no cleanup");
+            Func<bool> verify = null;
+            scope.RequestPrivacyCleanup = (plugin,proof)=>{Check(plugin == "test" && proof(),"confirmed owner"); verify = proof;};
+            bool selected = true;
+            Check(bridge.RequestCleanup(scope,"test",revision,()=>selected),"request host");
+            selected = false;
+            Check(!verify(),"selection changed");
+            selected = true;
+            using (var record = new DesktopArchive(path,scope,"test","标题",false))
+            {
+                Check(!verify(),"busy during confirmation");
+                record.Service.Remember(record.Chat,MemoryKind.Note,"备注","独立");
+            }
+            Check(!verify(),"changed revision during confirmation");
+            Check(app.DrainPrivacy(PrivacyTarget.ForGroup("test","a","id")),"other group");
+            bridge.Manage(scope,"test","标题",false,record=>{
+                Check(record.Service.Allowed(record.Chat,true),"other scope not revoked");
+                Check(!app.DrainPrivacy(exact),"busy not drained");
+                try { record.Service.ExportEncrypted(record.Chat); throw new Exception("late export"); }
+                catch (OperationCanceledException) { Check(true,"late export blocked"); }
+            });
+            Check(app.DrainPrivacy(exact) && app.DrainPrivacy(exact),"drain retry");
+            using (var record = new DesktopArchive(path,scope,"test","标题",false))
+            {
+                Check(!record.Service.Allowed(record.Chat,false) && !record.Service.Allowed(record.Chat,true),"disk consent revoked");
+                privacy.Cancel();
+                try { record.Service.ReadHistory(record.Chat); throw new Exception("late read"); }
+                catch (OperationCanceledException) { Check(true,"token revoked"); }
+            }
+            Check(!verify(),"cannot renew after revoke");
+        }
+    }
+
     static void Cleanup(string path)
     {
         var bridge = new MemoryBridge(path);
@@ -627,6 +680,7 @@ static class MemoryChecks
             RevokeDuringReply(Path.Combine(args[0],"revoke"));
 #if MEMORY_PRIVACY
             Cleanup(Path.Combine(args[0],"privacy"));
+            Drain(Path.Combine(args[0],"drain"));
 #endif
 #endif
             Console.WriteLine(count);
@@ -649,6 +703,7 @@ try {
     $files = @($entry)
     if ($Privacy) {
         $files += '/define:MEMORY_PRIVACY'
+        $files += Join-Path $root 'observer/App/Privacy/Revocation.cs'
         foreach ($file in 'DesktopRegistration','IPrivacyCleaner','PrivacyRegistry','PrivacyTarget','Bindings/Memory') {
             $files += Join-Path $root "observer/Privacy/$file.cs"
         }

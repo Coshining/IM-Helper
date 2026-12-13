@@ -26,6 +26,21 @@ namespace IMHelper.Memory
     internal sealed class MemoryBridge
     {
         internal readonly string Root;
+        internal Func<ChatScope, string, bool> Allowed { get; set; }
+        internal Func<DesktopScope, string, Guid, bool> VerifyCleanup { get; set; }
+
+        internal bool RequestCleanup(DesktopScope scope, string archivePlugin, Guid revision, Func<bool> stillSelected)
+        {
+            var request = scope.RequestPrivacyCleanup;
+            if (request == null || VerifyCleanup == null || scope.Synthetic || scope.SelectedWindow != null ||
+                scope.AuthorizedWindow != IntPtr.Zero || !scope.Stop.CanBeCanceled || revision == Guid.Empty) return false;
+            Func<bool> verify = () => stillSelected() && request == scope.RequestPrivacyCleanup &&
+                scope.CanAccess(archivePlugin) && VerifyCleanup(scope, archivePlugin, revision) &&
+                stillSelected() && scope.CanAccess(archivePlugin);
+            if (!verify()) return false;
+            request(archivePlugin, verify);
+            return true;
+        }
         readonly DesktopContinuity continuity = new DesktopContinuity();
         internal MemoryBridge(string root) { Root = root; }
         internal event Action<DesktopScope> Invalidated;
@@ -42,7 +57,7 @@ namespace IMHelper.Memory
 
         internal void Manage(DesktopScope scope, string plugin, string title, bool create, Action<DesktopArchive> operation)
         {
-            var record = new DesktopArchive(Root, scope, plugin, title, create);
+            var record = new DesktopArchive(Root, scope, plugin, title, create, Allowed);
             try
             {
                 using (record)
@@ -55,16 +70,15 @@ namespace IMHelper.Memory
             finally { if (record.Service != null && record.Service.Committed) Notify(scope); }
         }
 
-        internal int Sweep(DesktopScope scope)
+        internal int Sweep(DesktopScope scope, string plugin, string title)
         {
-            scope.Stop.ThrowIfCancellationRequested();
-            if (scope.Synthetic || !scope.Stop.CanBeCanceled) throw new OperationCanceledException();
-            var service = new MemoryService(Root, true, null, false);
-            try
+            int updated = 0;
+            Manage(scope, plugin, title, false, record =>
             {
-                using (service) return service.SweepExpired();
-            }
-            finally { if (service.Committed) Notify(scope); }
+                record.Service.ReadHistory(record.Chat);
+                if (record.Service.Committed) updated++;
+            });
+            return updated;
         }
 
         void Notify(DesktopScope scope)
@@ -175,7 +189,7 @@ namespace IMHelper.Memory
                     RejectTitle(turn.Scope, TitleRefusal.ViewConflict);
                     return;
                 }
-                using (var archive = new DesktopArchive(Root, turn.Scope, identity.Plugin, proof.Value, false))
+                using (var archive = new DesktopArchive(Root, turn.Scope, identity.Plugin, proof.Value, false, Allowed))
                 {
                     if (archive.Service == null) return;
                     if (archive.Chat != null)

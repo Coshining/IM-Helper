@@ -29,6 +29,7 @@ namespace IMHelper.Memory
         long generation;
         bool persistent, disposed;
         internal bool Committed { get; private set; }
+        internal Action CheckAccess { get; set; }
 
         public MemoryService(string directory, bool enablePersistence = false, Func<DateTimeOffset> utcNow = null)
             : this(directory, enablePersistence, utcNow, true) { }
@@ -166,6 +167,7 @@ namespace IMHelper.Memory
         void EnsureOpen()
         {
             if (disposed) throw new ObjectDisposedException("MemoryService");
+            if (CheckAccess != null) CheckAccess();
         }
 
         void Validate(Binding binding)
@@ -185,6 +187,7 @@ namespace IMHelper.Memory
 
         void Save(Binding binding, Archive data)
         {
+            EnsureOpen();
             data.Revision = Guid.NewGuid();
             if (binding.Persistent)
             {

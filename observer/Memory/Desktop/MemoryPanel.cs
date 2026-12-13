@@ -24,6 +24,8 @@ namespace IMHelper.Memory
         readonly ComboBox kind = new ComboBox { Width = 155, DropDownStyle = ComboBoxStyle.DropDownList };
         HistoryView view;
         ProfileEntry[] entries;
+        string archivePlugin;
+        readonly Button cleanup;
 
         internal MemoryPanel(DesktopScope scope, MemoryBridge bridge)
         {
@@ -40,18 +42,20 @@ namespace IMHelper.Memory
             }
             Controls.Add(Ui.Label("本机账号：" + scope.Account + (scope.Group ? "    群编号：" : "    联系人编号：") + scope.Contact, 580));
             Controls.Add(Ui.Label("首次使用：填写插件编号与会话标题，确认新建后勾选所需权限并保存。已有档案可只填插件编号打开。", 580));
-            Controls.Add(Ui.Label("关闭档案不撤权；停止保存和引用请选“全部撤销”。删除会话须经跨模块隐私确认，本页不提供直接删除。", 580));
+            Controls.Add(Ui.Label("关闭档案不撤权；停止保存和引用请选“全部撤销”。删除会话须经跨模块隐私确认，独立备注和已导出副本另管。", 580));
             Controls.Add(Ui.Label("插件须提供与当前身份凭证绑定的可信显示标题；缺失或冲突时不保存历史、不引用画像。请核对插件能力及改名情况。", 580));
             Controls.Add(Ui.Row(Ui.Label("插件编号", 90), plugin, Ui.Label("会话标题", 90), title));
             Controls.Add(Ui.Row(Command("打开档案", () => Open(false), true), Command("确认新建", () => Open(true)),
-                Command("关闭档案", CloseArchive), Command("清理过期数据", Sweep)));
+                Command("关闭档案", CloseArchive)));
             Controls.Add(status);
             Controls.Add(body);
             body.Controls.Add(Ui.Row(Ui.Label("仅改名时填写新标题", 180), newTitle, Command("重新核对并改名", Rename)));
             body.Controls.Add(Ui.Row(history, profile));
+            cleanup = Command("申请删除会话", RequestCleanup);
+            cleanup.Enabled = false;
             body.Controls.Add(Ui.Row(Command("保存授权", () => Change(record => record.Service.Consent(record.Chat, history.Checked, profile.Checked))),
                 Command("全部撤销", () => Change(record => record.Service.Consent(record.Chat, false, false))),
-                Command("加密导出", Export)));
+                Command("加密导出", Export), cleanup, Command("清理过期数据", Sweep)));
             body.Controls.Add(Ui.Label("授权保存在本机，撤销不会删除原记录。私人备注不用于回复。出机仍需另行审批。", 575));
             body.Controls.Add(coverage);
             body.Controls.Add(messages);
@@ -104,7 +108,17 @@ namespace IMHelper.Memory
             button.Click += delegate
             {
                 if (scope.Stop.IsCancellationRequested || IsDisposed) return;
-                try { action(); }
+                try
+                {
+                    if (archivePlugin != null && !scope.CanAccess(archivePlugin)) throw new OperationCanceledException();
+                    action();
+                }
+                catch (OperationCanceledException)
+                {
+                    if (IsDisposed) return;
+                    CloseArchive();
+                    status.Text = "访问已撤销，请核对清理票据。";
+                }
                 catch (Exception error)
                 {
                     if (IsDisposed || scope.Stop.IsCancellationRequested) return;
@@ -133,6 +147,8 @@ namespace IMHelper.Memory
         {
             body.Visible = plugin.ReadOnly = title.ReadOnly = false;
             view = null;
+            archivePlugin = null;
+            cleanup.Enabled = false;
             entries = null;
             messages.Items.Clear();
             items.Items.Clear();
@@ -149,6 +165,8 @@ namespace IMHelper.Memory
             entries = record.Service.ReadProfile(record.Chat);
             history.Checked = record.Service.Allowed(record.Chat, false);
             profile.Checked = record.Service.Allowed(record.Chat, true);
+            archivePlugin = record.ArchivePlugin;
+            cleanup.Enabled = scope.RequestPrivacyCleanup != null && bridge.VerifyCleanup != null;
             title.Text = record.Chat.Title;
             plugin.ReadOnly = title.ReadOnly = body.Visible = true;
             messages.Items.Clear(); items.Items.Clear();
@@ -187,7 +205,7 @@ namespace IMHelper.Memory
 
         void Change(Action<DesktopArchive> edit)
         {
-            bridge.Manage(scope, plugin.Text.Trim(), title.Text, false, record =>
+            bridge.Manage(scope, archivePlugin, title.Text, false, record =>
             {
                 if (!record.Service.IsCurrent(record.Chat, view.Revision))
                 {
@@ -252,9 +270,18 @@ namespace IMHelper.Memory
 
         void Sweep()
         {
-            if (!Ask("清理当前 Windows 用户下所有本机档案的过期数据？独立备注保留。")) return;
+            if (!Ask("清理当前会话的过期数据？独立备注另管。")) return;
+            int updated = bridge.Sweep(scope, archivePlugin, title.Text);
             CloseArchive();
-            status.Text = "已清理过期数据，更新 " + bridge.Sweep(scope) + " 个档案。";
+            status.Text = "已清理过期数据，更新 " + updated + " 个档案。";
+        }
+
+        void RequestCleanup()
+        {
+            var selected = view;
+            if (selected == null || !bridge.RequestCleanup(scope, archivePlugin, selected.Revision,
+                () => !IsDisposed && !Disposing && view == selected))
+                status.Text = "无法复核当前档案或清理模块未接入，请重新打开。";
         }
 
         void Export()
@@ -267,6 +294,7 @@ namespace IMHelper.Memory
                 Change(record =>
                 {
                     var payload = record.Service.ExportEncrypted(record.Chat);
+                    record.Check();
                     using (var file = File.Open(dialog.FileName, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                         file.Write(payload, 0, payload.Length);
                 });

@@ -16,7 +16,70 @@ namespace IMHelper.App
         {
             if (RegisteredMemory == null) return;
             string root = RegisteredMemory.Root;
+            var access = new MemoryRevocation(root);
+            RegisteredMemory.Allowed = access.Allowed;
+            RegisteredMemory.VerifyCleanup = access.VerifyCleanup;
+            RegisterPrivacyDrain(PrivacyModule.Memory, access.Drain);
             registry.Register(new MemoryCleaner(root), new MemoryInventory(root));
+        }
+    }
+
+    internal sealed class MemoryRevocation
+    {
+        readonly string root;
+        readonly List<PrivacyTarget> revoked = new List<PrivacyTarget>();
+
+        internal MemoryRevocation(string root) { this.root = root; }
+
+        internal bool Allowed(ChatScope chat, string contact)
+        {
+            var owner = chat.Kind == ChatKind.Group ? PrivacyTarget.ForGroup(chat.Plugin, chat.Account, contact) :
+                PrivacyTarget.ForSession(chat.Plugin, chat.Account, contact);
+            lock (revoked) return !revoked.Any(target => target.Covers(owner));
+        }
+
+        internal bool VerifyCleanup(DesktopScope scope, string plugin, Guid revision)
+        {
+            try
+            {
+                var target = scope.Group ? PrivacyTarget.ForGroup(plugin, scope.Account, scope.Contact) :
+                    PrivacyTarget.ForSession(plugin, scope.Account, scope.Contact);
+                using (var vault = new Vault(root, false))
+                {
+                    var current = MemorySnapshot.Load(vault, target);
+                    var data = current.Data;
+                    return data != null && !data.NotesOnly && current.Inventory.Revision == revision &&
+                        Allowed(new ChatScope(data.Plugin, data.Account, data.Kind), data.LocalId);
+                }
+            }
+            catch (Exception) { return false; }
+        }
+
+        internal bool Drain(PrivacyTarget target)
+        {
+            target.Validate();
+            if (target.Synthetic) return true;
+            lock (revoked)
+            {
+                if (!revoked.Any(previous => previous.Covers(target))) revoked.Add(target);
+            }
+            try
+            {
+                using (var vault = new Vault(root, false))
+                {
+                    if (!MemorySnapshot.Supports(target)) return true;
+                    var current = MemorySnapshot.Load(vault, target);
+                    var data = current.Data;
+                    if (data != null && (data.AllowHistory || data.AllowProfile))
+                    {
+                        data.AllowHistory = data.AllowProfile = false;
+                        data.Revision = Guid.NewGuid();
+                        vault.Save(current.Key, data);
+                    }
+                    return true;
+                }
+            }
+            catch (IOException) { return false; }
         }
     }
 
