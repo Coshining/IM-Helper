@@ -32,6 +32,7 @@ internal static class DesktopCheck
                     Require(SetThreadDesktop(isolated), "isolated");
                     CheckGate();
                     CheckSelection();
+                    CheckRestricted();
                     CheckPositions();
                     VerifyHost(stop);
                 }
@@ -97,6 +98,27 @@ internal static class DesktopCheck
         {
             alive = false; Require(!selection.Valid, "destroy");
             alive = true; Require(!selection.Valid, "recycled");
+        }
+    }
+
+    private static void CheckRestricted()
+    {
+        var modules = new DesktopModules();
+        int opened = 0;
+        modules.Pages.Clear();
+        modules.Pages.Add("微信设备", scope => { opened++; return new Label(); });
+        modules.Pages.Add("其他工具", scope => { opened += 100; return new Label(); });
+        using (var console = new ConsoleWindow(modules))
+        using (var stop = new CancellationTokenSource())
+        {
+            var handle = new IntPtr(101);
+            var proof = new WindowProof(handle, 42, 17, 200, 1, stop.Token, () => !stop.IsCancellationRequested);
+            var selected = new DesktopScope("fixture", "文件传输助手", false, false, stop.Token, handle, proof);
+            console.Bind(selected);
+            Require(console.Tabs.TabCount == 2 && !console.Tabs.TabPages.Contains(console.Session) &&
+                console.Tabs.TabPages[1].Text == "微信设备" && opened <= 1, "restricted-pages");
+            stop.Cancel();
+            Require(selected.SelectedWindow.Lost.IsCancellationRequested && !proof.Valid(), "selection-revoked");
         }
     }
 

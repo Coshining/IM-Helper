@@ -122,7 +122,11 @@ namespace IMHelper.App
             if (value == null) return;
             if (AssistantOnly || value.AuthorizedWindow != IntPtr.Zero)
             {
-                if (modules.Pages.ContainsKey("微信设备")) Tabs.TabPages.Add(new TabPage("微信设备") { BackColor = Color.White });
+                if (modules.Pages.ContainsKey("微信设备"))
+                {
+                    Tabs.TabPages.Add(new TabPage("微信设备") { BackColor = Color.White });
+                    Tabs.SelectedIndex = 1;
+                }
                 return;
             }
             if (Mode.SelectedIndex != 1)

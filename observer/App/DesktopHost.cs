@@ -201,8 +201,7 @@ namespace IMHelper.App
             }
             if (observer != null)
             {
-                var frame = observer.Current;
-                if (selection != null) frame = null;
+                var frame = selection == null ? observer.Current : null;
                 if (frame != null && Console.AssistantOnly && !AssistantTarget.Valid(scope, frame)) frame = null;
                 if (frame != null && revoked != null && (frame == revoked ||
                     (frame.Identity != null && revoked.Identity != null && frame.Identity.Plugin == revoked.Identity.Plugin &&
