@@ -13,10 +13,9 @@ namespace IMHelper.App
     {
         partial void RegisterDecisions()
         {
-            var adapter = new DesktopAdapter(this);
-            Actions = adapter;
-            Pages.Add("审批与托管", scope => new DecisionPanel(adapter, scope));
-            Observed += turn => adapter.Incoming(turn, () => turn.Verified, null);
+            var router = new DecisionRouter(this);
+            Actions = router;
+            Pages.Add("审批与托管", scope => new DecisionPanel(router.For(scope), scope));
         }
     }
 
@@ -25,6 +24,7 @@ namespace IMHelper.App
         private readonly DesktopModules modules;
         private readonly string root;
         private readonly IClock clock;
+        private readonly Func<DesktopScope, DecisionEngine> shared;
         private DecisionEngine engine;
         private DesktopScope scope;
         private DesktopTurn current;
@@ -39,9 +39,11 @@ namespace IMHelper.App
         public int Pending { get; private set; }
         public int Managed { get; private set; }
 
-        internal DesktopAdapter(DesktopModules modules, string directory = null, IClock clock = null)
+        internal DesktopAdapter(DesktopModules modules, string directory = null, IClock clock = null,
+            Func<DesktopScope, DecisionEngine> shared = null)
         {
             this.modules = modules;
+            this.shared = shared;
             this.clock = clock ?? new SystemClock();
             root = directory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "IM-Helper", "Decisions");
@@ -50,10 +52,11 @@ namespace IMHelper.App
         internal void Open(DesktopScope value)
         {
             if (value.Stop.IsCancellationRequested) throw new OperationCanceledException();
-            if (scope == value && engine != null) return;
+            if (engine != null && scope.Account == value.Account && scope.Contact == value.Contact &&
+                scope.Group == value.Group && scope.Synthetic == value.Synthetic && !scope.Stop.IsCancellationRequested) return;
             Pause();
             string path = value.Synthetic ? Path.Combine(root, "demo") : Path.Combine(root, "accounts");
-            engine = new DecisionEngine(path, value.Account, clock);
+            engine = shared == null ? new DecisionEngine(path, value.Account, clock) : shared(value);
             scope = value;
             if (value.Synthetic)
             {
@@ -125,8 +128,10 @@ namespace IMHelper.App
                 var check = Inspect(turn);
                 string problem = Validate(turn, check);
                 if (problem != null) return problem;
-                if (current != null && current != turn && current.Scope == turn.Scope && current.Generation > turn.Generation)
-                    return "旧会话已失效";
+                if (current != null && current != turn && !current.Stop.IsCancellationRequested &&
+                    ((turn.Scope.Synthetic && turn.Window != current.Window && turn.Generation <= current.Generation) ||
+                    (!turn.Scope.Synthetic && check.Target.Round <= context.Target.Round &&
+                    check.Target.Context <= context.Target.Context))) return "本轮已由另一窗口处理";
                 if (action == DesktopAction.Manage && check != null && (!check.Continuous || !check.DetectsIntervention))
                     return "无法持续观察或不能检测人工接管";
                 if (submitting) return "有提交正在核查，请勿重复操作";
@@ -141,7 +146,7 @@ namespace IMHelper.App
             {
                 if (turn == null || verify == null || !verify() || BlockReason(turn, DesktopAction.TakeOver) != null)
                 {
-                    if (current != null) Invalidate(current);
+                    if (current != null && (turn == current || current.Stop.IsCancellationRequested)) Invalidate(current);
                     return;
                 }
                 if (turn == current) { recheck = verify; if (status != null) publish = status; return; }
@@ -198,7 +203,13 @@ namespace IMHelper.App
         {
             if (timer != null) { timer.Dispose(); timer = null; }
             if (notification != null) { notification.Dispose(); notification = null; }
-            if (engine != null) { engine.StopAll(IMHelper.Decisions.Pause.Global); engine.Dispose(); engine = null; }
+            if (engine != null)
+            {
+                engine.Notification -= Notify;
+                if (shared == null) engine.Dispose();
+                else if (current != null) engine.Interrupt(context.Target, Intervention.ObservationLost);
+                engine = null;
+            }
             scope = null; current = null; context = null; publish = null; recheck = null;
             Pending = Managed = 0;
             Cancel();

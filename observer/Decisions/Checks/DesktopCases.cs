@@ -61,6 +61,36 @@ namespace IMHelper.Decisions.Checks
                 Expect(adapter.BlockReason(last, DesktopAction.Confirm) != null, "停用后禁止确认");
                 adapter.Pause();
             }
+            ParallelWindows(directory, clock, modules);
+        }
+
+        private static void ParallelWindows(string directory, Clock clock, DesktopModules modules)
+        {
+            var router = new DecisionRouter(modules, Path.Combine(directory, "windows"), clock);
+            var first = new DesktopScope("parallel", "first", false, true, CancellationToken.None);
+            var second = new DesktopScope("parallel", "second", false, true, CancellationToken.None);
+            foreach (var scope in new[] { first, second })
+            {
+                var baseline = Sample(scope, 1, "你好");
+                router.Incoming(baseline, () => true, null);
+                router.ExecuteAsync(baseline, DesktopAction.Manage, null, () => true).Wait();
+            }
+            Expect(router.Managed == 2, "两会话同时托管");
+            clock.Advance(1);
+            string left = "", right = "";
+            var turn = Sample(first, 2, "你好");
+            router.Incoming(turn, () => true, value => left = value);
+            router.Incoming(Sample(second, 2, "退款"), () => true, value => right = value);
+            var duplicate = new DesktopTurn(first, new IntPtr(2), 2, turn.View, first.Stop, false);
+            router.Incoming(duplicate, () => true, null);
+            Expect(router.BlockReason(duplicate, DesktopAction.Confirm) != null && router.Managed == 1 &&
+                router.Pending == 1 && right.Contains("确认"), "同会话双窗去重且另一会话独立冻结");
+            clock.Advance(5);
+            router.For(first).Pulse(); router.For(second).Pulse();
+            Expect(left.Contains("回显") && !right.Contains("回显") && router.For(first).Items().Length == 0,
+                "会话待办、通知和回显隔离");
+            router.Pause();
+            Expect(router.Pending == 0 && router.Managed == 0, "全局暂停全部窗口");
         }
     }
 }

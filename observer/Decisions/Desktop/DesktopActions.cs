@@ -78,6 +78,8 @@ namespace IMHelper.App
         private void Notify(Notice notice)
         {
             if (scope == null || scope.Stop.IsCancellationRequested) return;
+            if (shared != null && !Items().Any(item => item.Id == notice.Item) &&
+                !engine.History(scope.Contact).Any(operation => operation.Id == notice.Item)) return;
             if (publish != null) publish(notice.Text);
             if (scope.Synthetic || !Application.MessageLoop) return;
             if (notification == null) notification = new NotifyIcon { Text = "IM-Helper", Visible = true,
