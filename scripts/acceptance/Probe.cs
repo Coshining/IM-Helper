@@ -168,6 +168,8 @@ internal static partial class Probe
         Run("pane", Pane);
         Run("host", Host);
         Run("focus", Focus);
+        Run("picker", Picker);
+        Run("root", RootEntry);
         Run("windowGate", WindowGate);
         Run("unanchored", () => Trusted(false));
         Run("trusted", () => Trusted(true));
