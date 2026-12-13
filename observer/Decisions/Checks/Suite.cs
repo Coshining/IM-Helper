@@ -19,7 +19,8 @@ namespace IMHelper.Decisions.Checks
             Recovery(directory);
             Reviews(directory);
             Submissions(directory);
-            return "assertions=" + assertions;
+            string replay = Replay(directory, rounds);
+            return replay + " assertions=" + assertions;
         }
 
         private static void Recovery(string directory)
