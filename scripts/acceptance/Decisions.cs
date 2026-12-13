@@ -143,19 +143,11 @@ internal static partial class Probe
             }
             scenario.Receive("那价格还能再便宜一点吗？");
             Check("T07.newDecision", scenario.Sent.Length == 0 && scenario.Items.Any(entry => entry.Trigger.Contains("便宜")));
+            var updated = scenario.Items.Single(entry => entry.Trigger.Contains("便宜"));
             scenario.Click(old, "Approve", response);
             Console.WriteLine("INFO afterStaleEchoes=" + scenario.Sent.Count(op => op.Status == Stage.Echoed));
             Console.WriteLine("INFO afterStalePending=" + scenario.Items.Length);
-            Check("T07.staleApproval", scenario.Sent.Length == 0 && scenario.Items.Any(entry => entry.Trigger.Contains("便宜")));
-            scenario.Tick(3600);
-            Check("T07.noTimeoutRelease", scenario.Sent.Length == 0 && scenario.Items.Length > 0);
-            scenario.Reopen();
-            Check("T19.inboxRestored", scenario.Sent.Length == 0 && scenario.Items.Any(entry => entry.Trigger.Contains("便宜")));
-            var paths = Directory.GetFiles(scenario.Root, "*.dpapi", SearchOption.AllDirectories);
-            Check("T18.noPlaintextLedger", paths.Length > 0 && paths.All(path => {
-                var data = File.ReadAllBytes(path);
-                return data.Length > 0 && !Encoding.UTF8.GetString(data).Contains("便宜") && !Encoding.Unicode.GetString(data).Contains("便宜");
-            }));
+            Check("T07.staleApproval", scenario.Sent.Length == 0 && Retained(scenario, updated));
         }
         using (var scenario = new Scenario("once"))
         {
@@ -167,6 +159,33 @@ internal static partial class Probe
         }
     }
 
+    private static bool Retained(Scenario scenario, Pending expected)
+    {
+        return scenario.Items.Any(entry => entry.Id == expected.Id && entry.Revision == expected.Revision &&
+            entry.Target.Round == expected.Target.Round && entry.Trigger == expected.Trigger && entry.Trigger.Contains("便宜"));
+    }
+
+    private static void PendingLifetime(bool restart)
+    {
+        using (var scenario = new Scenario(restart ? "restore" : "timeout"))
+        {
+            scenario.Manage();
+            scenario.Receive("那价格还能再便宜一点吗？");
+            var pending = scenario.Items.Single();
+            if (scenario.Sent.Length != 0 || !Retained(scenario, pending)) throw new InvalidOperationException();
+            if (restart) scenario.Reopen();
+            else scenario.Tick(3600);
+            Check(restart ? "T19.inboxRestored" : "T07.noTimeoutRelease", scenario.Sent.Length == 0 &&
+                (int)Get(scenario.Actions, "Managed") == 0 && Retained(scenario, pending));
+            if (!restart) return;
+            var paths = Directory.GetFiles(scenario.Root, "*.dpapi", SearchOption.AllDirectories);
+            Check("T18.noPlaintextLedger", paths.Length > 0 && paths.All(path => {
+                var data = File.ReadAllBytes(path);
+                return data.Length > 0 && !Encoding.UTF8.GetString(data).Contains("便宜") && !Encoding.Unicode.GetString(data).Contains("便宜");
+            }));
+        }
+    }
+
     private static void Decisions()
     {
         if (Get(modules, "Actions") == null) { Check("T06.adapterAvailable", false); return; }
@@ -174,5 +193,7 @@ internal static partial class Probe
         foreach (string reason in new[] { "takeOver", "pauseRestart", "newRisk", "expired", "lostBinding" })
             Run("T06." + reason, () => CancelCountdown(reason));
         Run("T07.approvals", Approvals);
+        Run("T07.timeout", () => PendingLifetime(false));
+        Run("T19.restore", () => PendingLifetime(true));
     }
 }
