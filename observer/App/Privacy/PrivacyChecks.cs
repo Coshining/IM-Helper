@@ -37,7 +37,8 @@ namespace IMHelper.App
 
         internal static void CheckPrivacy(EventWaitHandle stop)
         {
-            var directory = Path.Combine(Audit.Root, "checks-" + Guid.NewGuid().ToString("N"));
+            var directory = Path.Combine(Audit.Root, "priv");
+            AssertPrivacy(!Directory.Exists(directory), "fresh");
             var target = PrivacyTarget.ForSession("fixture", "offline", "fixture");
             var registry = new PrivacyRegistry();
             int calls = 0;
