@@ -43,7 +43,7 @@ namespace IMHelper.Learning
         internal long Time;
     }
 
-    internal sealed class Sample
+    public sealed class Sample
     {
         public string Input { get; set; }
         public string Reply { get; set; }

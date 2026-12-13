@@ -21,6 +21,7 @@ namespace IMHelper.Learning
             try
             {
                 Data();
+                Protocol();
                 return 0;
             }
             catch (Exception error)
