@@ -1,0 +1,208 @@
+using System;
+using System.Drawing;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace IMHelper.App
+{
+    internal sealed class DesktopHost : ApplicationContext
+    {
+        internal readonly ConsoleWindow Console;
+        internal readonly ReplyPane Pane;
+        internal readonly ContextMenuStrip Menu = new ContextMenuStrip();
+        private readonly DesktopModules modules;
+        private readonly EventWaitHandle stop;
+        private readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer { Interval = 120 };
+        private readonly NotifyIcon tray;
+        private DesktopScope scope;
+        private CancellationTokenSource session;
+        private IDesktopObserver observer;
+        private ObservedChat active;
+        private int sample, generation;
+        private bool exiting, polling;
+        private volatile bool locked;
+        private readonly string[] messages = { "周六开门吗？", "你好", "谢谢", "帮我锁定周六的名额，订金能退吧？" };
+
+        internal DesktopHost(EventWaitHandle stop, DesktopModules modules, bool test = false)
+        {
+            this.stop = stop; this.modules = modules;
+            Console = new ConsoleWindow(modules);
+            Pane = new ReplyPane(modules) { Dock = DockStyle.Fill };
+            Console.Session.Controls.Add(Pane); Pane.BringToFront();
+            Console.Start.Click += delegate { Guard(Start); };
+            Console.Next.Click += delegate { Guard(() => Sample(false)); };
+            Console.Switch.Click += delegate { Guard(() => Sample(true)); };
+            Console.Pause.Click += delegate { Pause(); };
+            Pane.Pause.Click += delegate { Pause(); };
+            Console.Exit.Click += delegate { Quit(); };
+            Console.FormClosing += delegate(object sender, FormClosingEventArgs args) {
+                if (exiting) return;
+                if (args.CloseReason != CloseReason.UserClosing) { Quit(); return; }
+                args.Cancel = true; Console.Hide();
+                if (tray != null) tray.ShowBalloonTip(3000, "控制台已隐藏", "观察并未暂停。右键托盘可全部暂停或退出。", ToolTipIcon.Info);
+            };
+            Menu.Items.Add("打开控制台", null, delegate { Show(); });
+            Menu.Items.Add("全部暂停", null, delegate { Pause(); });
+            Menu.Items.Add("退出", null, delegate { Quit(); });
+            if (!test)
+            {
+                tray = new NotifyIcon { Text = "IM-Helper · 未启用", Icon = SystemIcons.Application, ContextMenuStrip = Menu, Visible = true };
+                tray.DoubleClick += delegate { Show(); };
+                SystemEvents.SessionSwitch += SessionChanged;
+                poll.Tick += delegate {
+                    if (stop.WaitOne(0)) { Quit(); return; }
+                    if (polling || locked) return;
+                    polling = true;
+                    try { Guard(Poll); } finally { polling = false; }
+                };
+                poll.Start();
+            }
+            else { Console.Opacity = 0; Console.ShowInTaskbar = false; }
+            Console.Show();
+        }
+
+        private void Show()
+        {
+            if (locked || exiting) return;
+            Console.Show(); Console.WindowState = FormWindowState.Normal; Console.Activate();
+        }
+
+        private void Guard(Action action)
+        {
+            try { action(); }
+            catch (Exception error)
+            {
+                Audit.Write("desktop_failure type=" + error.GetType().Name);
+                Pause(); Console.Status.Text = "模块异常，已全部暂停。请核对插件及本机配置。";
+            }
+        }
+
+        private void SessionChanged(object sender, SessionSwitchEventArgs args)
+        {
+            locked = args.Reason != SessionSwitchReason.SessionUnlock && args.Reason != SessionSwitchReason.ConsoleConnect;
+            modules.Gate.Pause();
+            if (!Console.IsDisposed && Console.IsHandleCreated)
+                Console.BeginInvoke(new Action(delegate { Console.Hide(); Pause(); }));
+        }
+
+        private void Start()
+        {
+            if (locked || session != null) return;
+            int mode = Console.Mode.SelectedIndex;
+            string account = Console.Account.Text.Trim(), contact = Console.Contact.Text.Trim();
+            if (mode > 0 && (account.Length == 0 || contact.Length == 0))
+            { Console.Status.Text = "请填写本机账号档案及会话范围。"; return; }
+            if (mode >= 2 && !Console.Consent.Checked)
+            { Console.Status.Text = "未授权本次观察，插件未启动。"; return; }
+            session = new CancellationTokenSource();
+            scope = mode == 0 ? new DesktopScope("演练账号", "小林", false, true, session.Token) :
+                new DesktopScope(account, contact, Console.Group.Checked, false, session.Token);
+            Console.Bind(scope);
+            if (mode == 0) { sample = -1; Sample(false); }
+            if (mode >= 2)
+            {
+                observer = modules.Observers[Console.Mode.Text](scope);
+                if (observer == null) throw new InvalidOperationException();
+            }
+            Poll();
+            Audit.Write("desktop_enabled mode=" + mode);
+        }
+
+        private void Sample(bool replace)
+        {
+            if (scope == null || !scope.Synthetic) return;
+            if (replace)
+            {
+                Pane.Reset(false);
+                scope = new DesktopScope(scope.Account, scope.Contact == "小林" ? "小周" : "小林", false, true, session.Token);
+                sample = 1;
+            }
+            else sample = (sample + 1) % messages.Length;
+            var frame = new ObservedChat(new Snapshot(scope.Contact, new Bubble(false, messages[sample])),
+                IntPtr.Zero, ++generation, replace || active == null, null);
+            bool successor = active != null && !replace;
+            active = frame;
+            Pane.Bind(scope, frame, () => !locked && active == frame, successor);
+            Poll();
+        }
+
+        internal void Poll()
+        {
+            if (observer != null)
+            {
+                var frame = observer.Current;
+                if (frame != null && (frame.View == null || String.IsNullOrWhiteSpace(frame.View.Title) ||
+                    (frame.Identity != null && !frame.Identity.Valid(scope)))) frame = null;
+                if (active != frame || (Pane.Current != null && Pane.Current.Stop.IsCancellationRequested))
+                {
+                    bool successor = Continues(active, frame);
+                    active = frame;
+                    if (frame == null) Pane.Reset(false);
+                    else Pane.Bind(scope, frame, () => !locked && !stop.WaitOne(0) && active == frame && observer != null &&
+                        observer.Current == frame && observer.Recheck(frame), successor);
+                    if (Pane.Current == null) active = null;
+                }
+            }
+            int managed = modules.Actions == null ? 0 : modules.Actions.Managed;
+            int pending = modules.Actions == null ? 0 : modules.Actions.Pending;
+            string state = scope == null ? "已暂停" : scope.Synthetic ? "离线演练 · 不外发" :
+                observer == null ? "本地工具 · 不观察" : active == null ? "等待可核对的会话" : "观察中 · 1 个会话";
+            string text = state + "  |  托管 " + managed + "  ·  待办 " + pending;
+            if (scope != null) Console.Status.Text = text;
+            if (tray != null && tray.Text != text) tray.Text = text;
+        }
+
+        private static bool Continues(ObservedChat before, ObservedChat after)
+        {
+            if (before == null || after == null || after.Baseline || before.Window != after.Window ||
+                before.Generation != after.Generation || before.Identity == null || after.Identity == null) return false;
+            var previous = before.Identity; var next = after.Identity;
+            return previous.Plugin == next.Plugin && previous.Binding == next.Binding &&
+                previous.Account == next.Account && previous.Contact == next.Contact && previous.Group == next.Group &&
+                previous.Round < next.Round;
+        }
+
+        private static void StopPart(Action release)
+        {
+            try { release(); }
+            catch (Exception error) { Audit.Write("desktop_cleanup_failed type=" + error.GetType().Name); }
+        }
+
+        private void Pause()
+        {
+            modules.Gate.Pause();
+            active = null;
+            if (session != null) StopPart(session.Cancel);
+            StopPart(() => Pane.Reset(false));
+            if (modules.Actions != null) StopPart(modules.Actions.Pause);
+            if (observer != null) StopPart(observer.Dispose);
+            observer = null;
+            Console.Bind(null);
+            if (session != null) session.Dispose();
+            session = null; scope = null;
+            Console.Status.Text = "已暂停  ·  恢复需重新启用，已执行的操作无法撤回。";
+            if (tray != null) tray.Text = "IM-Helper · 已暂停";
+            Audit.Write("desktop_paused");
+        }
+
+        private void Quit()
+        {
+            if (exiting) return;
+            exiting = true; poll.Stop(); Pause(); ExitThread();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !Console.IsDisposed)
+            {
+                if (tray != null) SystemEvents.SessionSwitch -= SessionChanged;
+                poll.Dispose();
+                if (!exiting) Pause();
+                if (tray != null) tray.Dispose();
+                Console.Dispose(); Menu.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+}

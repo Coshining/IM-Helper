@@ -69,13 +69,14 @@ namespace IMHelper.App
             Controls.Add(Tabs); Controls.Add(header);
             var home = new TabPage("插件与范围") { BackColor = Color.White };
             home.Controls.Add(settings); Tabs.TabPages.Add(home);
-            Mode.Items.AddRange(new object[] { "离线演练  /  虚构会话", "本地工具  /  不观察", "普通微信  /  独立聊天窗" });
+            Mode.Items.AddRange(new object[] { "离线演练  /  虚构会话", "本地工具  /  不观察" });
+            foreach (string name in modules.Observers.Keys) Mode.Items.Add(name);
             Mode.SelectedIndexChanged += delegate { SetMode(); };
             var title = Ui.Label("选择工作方式", 600);
             title.Font = new Font(Font.FontFamily, 16, FontStyle.Bold);
             settings.Controls.AddRange(new Control[] { title, Mode, Hint,
                 Ui.Row(Ui.Label("本机账号档案", 110), Account, Ui.Label("会话范围", 100), Contact, Group),
-                Consent, Start, Ui.Label("隐私与费用", 600),
+                Consent, Start, Ui.Label("普通微信实机待验证：W1 窗口、W2 识别、W3 发送、W4 托管、W5 动态、W6 未读、W7 群聊。", 600), Ui.Label("隐私与费用", 600),
                 Ui.Label("启用范围不授予云处理、画像、发送、托管、训练或动态访问权限。工具操作需另行授权。\n暂停将清空侧栏并关闭工具页；已执行操作和已启动的云任务不会自动撤回。", 600),
                 Ui.Label("关闭窗口仅隐藏到托盘，观察不会停止。如需停止，请点“全部暂停”或“退出”。", 600) });
             Mode.SelectedIndex = 0;
@@ -87,11 +88,11 @@ namespace IMHelper.App
         private void SetMode()
         {
             Consent.Checked = false;
-            Consent.Visible = Mode.SelectedIndex == 2;
+            Consent.Visible = Mode.SelectedIndex >= 2;
             Account.Enabled = Contact.Enabled = Group.Enabled = Mode.SelectedIndex != 0;
             Hint.Text = Mode.SelectedIndex == 0 ? "仅用内置样例，复制写入模拟缓冲区，不访问微信、网络或系统剪贴板。" :
                 Mode.SelectedIndex == 1 ? "填写本地档案及联系人或群的唯一编号。启用后打开对应工具页。" :
-                "仅跟随标题精确匹配的单个独立窗。将读取窗口标题并在本机识别可见聊天。\n标题不代表身份，无法核验账号或同名对象；不入库、不出机，仅预览。";
+                "允许所选插件在本机观察指定范围内的可见聊天。未读发现需要另行授权。\n窗口标题不代表身份；身份未核验时仅本机预览，不入库、不出机。";
         }
 
         internal void Bind(DesktopScope value)
@@ -106,8 +107,13 @@ namespace IMHelper.App
             settings.Enabled = value == null;
             Consent.Checked = false;
             if (value == null) return;
-            if (value.Synthetic) { Tabs.TabPages.Add(Session); Tabs.SelectedTab = Session; }
-            else if (Mode.SelectedIndex == 1)
+            if (Mode.SelectedIndex != 1)
+            {
+                Session.Text = value.Synthetic ? "会话演练" : "当前会话";
+                Next.Visible = Switch.Visible = value.Synthetic;
+                Tabs.TabPages.Add(Session); Tabs.SelectedTab = Session;
+            }
+            if (!value.Synthetic)
                 foreach (string name in modules.Pages.Keys) Tabs.TabPages.Add(new TabPage(name) { BackColor = Color.White });
         }
 

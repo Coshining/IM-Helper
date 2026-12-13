@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Windows.Forms;
+using IMHelper.App;
 
 internal static class Program
 {
@@ -14,8 +15,13 @@ internal static class Program
             bool created;
             using (var stop = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\IMHelper.ReadOnly.Stop", out created))
             {
-                if (!created || args.Length != 1) return 2;
-                if (args[0] == "Discover") Weixin.Report();
+                if (!created || args.Length > 1) return 2;
+                if (args.Length == 0 || args[0] == "App")
+                {
+                    Application.EnableVisualStyles();
+                    using (var app = new DesktopHost(stop, new DesktopModules())) Application.Run(app);
+                }
+                else if (args[0] == "Discover") Weixin.Report();
                 else if (args[0] == "Test")
                 {
                     StateChecks.Run();

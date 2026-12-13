@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Start','Stop','Build','Test','Discover','Sample','LiveCheck','Status')][string]$Action = 'Start',
-    [ValidateSet('Demo','Assistant','Weixin','PairCheck')][string]$Mode = 'Demo',
+    [ValidateSet('App','Demo','Assistant','Weixin','PairCheck')][string]$Mode = 'App',
     [switch]$AllowVisibleChats,
     [ValidatePattern('^[0-9a-fA-F]{7,40}$')][string]$Revision
 )
@@ -82,12 +82,12 @@ try {
         return
     }
     if ($running.Count) { throw 'Stop the current observer first' }
-    if ($Action -eq 'Start' -and $Mode -ne 'Demo' -and -not $AllowVisibleChats) {
+    if ($Action -eq 'Start' -and $Mode -notin 'App','Demo' -and -not $AllowVisibleChats) {
         throw 'Local visible chat OCR requires -AllowVisibleChats'
     }
     Build-Observer
     if ($Action -eq 'Build') { Write-State 'built'; return }
-    if ($Action -in 'Test','Sample','LiveCheck','Start') {
+    if ($Action -in 'Test','Sample','LiveCheck' -or ($Action -eq 'Start' -and $Mode -ne 'App')) {
         $env:IMHELPER_UV = (Get-Command uv.exe).Source
         $check = if ($Action -eq 'Test') { 'Vision' } else { 'Runtime' }
         & powershell.exe -NoProfile -NonInteractive -File scripts/Test-WeixinProviders.ps1 -Mode $check
