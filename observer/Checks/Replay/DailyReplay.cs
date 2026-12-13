@@ -68,6 +68,18 @@ internal static class DailyReplay
             Desktop.Layers.RemoveAt(1);
             Desktop.Foreground = main.Target.Handle;
             main.Frame = 1;
+            bool consent = true;
+            var temporary = new DailyGrant(main.Target, 20, stop.Token, (target, generation) =>
+                target == main.Target && generation == 20, () => consent, null);
+            using (var source = DailyObservation.Open(scope, temporary, DailyChannel.Uia, target => {
+                consent = false;
+                return Recognizer.Frames[main.Frame];
+            }))
+            {
+                Check(source.Read() == null, "lostDuringRead");
+                consent = true;
+                Check(source.Discover() == null, "noImplicitRegrant");
+            }
             using (var ocr = DailyObservation.Open(scope, Grant(main, stop.Token, true, true), DailyChannel.Ocr, null))
             {
                 var preview = ocr.Read();

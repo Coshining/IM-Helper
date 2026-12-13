@@ -73,8 +73,11 @@ internal sealed class DailyObservation : IDisposable
 
     private bool Allowed()
     {
-        return !disposed && lifetime.Active && !stop.IsCancellationRequested && scope.CanAccess("weixin") &&
-            grant.Allows(channel) && !disposed && lifetime.Active && !stop.IsCancellationRequested;
+        if (disposed || stop.IsCancellationRequested) return false;
+        if (lifetime.Active && scope.CanAccess("weixin") && grant.Allows(channel) &&
+            !disposed && lifetime.Active && !stop.IsCancellationRequested) return true;
+        Retire();
+        return false;
     }
 
     private bool CheckTarget(Rectangle area, int dpi)
@@ -114,18 +117,20 @@ internal sealed class DailyObservation : IDisposable
         bool valid = false;
         try
         {
-            if (!Allowed()) { Retire(); return false; }
+            if (!Allowed()) return false;
             var target = grant.Target;
             var area = Desktop.Bounds(target.Handle);
             int dpi = Desktop.GetDpiForWindow(target.Handle);
             if (area.IsEmpty || dpi <= 0 || !CheckTarget(area, dpi)) return false;
             if (discoverOnly) return valid = true;
             var frame = Sample(area, dpi);
-            if (frame == null || String.IsNullOrWhiteSpace(frame.Title) || frame.Rows == null ||
+            if (!Allowed() || frame == null || String.IsNullOrWhiteSpace(frame.Title) || frame.Rows == null ||
                 frame.Rows.Any(row => row == null || String.IsNullOrWhiteSpace(row.Text)) ||
                 (target.Kind == Kind.Chat && frame.Title != target.Caption)) return false;
             var snapshot = new Snapshot(frame.Title, (Bubble[])frame.Rows.Clone());
-            if (!CheckTarget(area, dpi) || !Same(snapshot, Sample(area, dpi)) || !CheckTarget(area, dpi)) return false;
+            if (!CheckTarget(area, dpi)) return false;
+            var confirmation = Sample(area, dpi);
+            if (!Allowed() || !Same(snapshot, confirmation) || !CheckTarget(area, dpi)) return false;
             if (current == null || !Same(snapshot, current.View))
             {
                 Invalidate();
