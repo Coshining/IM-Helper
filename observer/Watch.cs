@@ -16,6 +16,8 @@ internal sealed class Watch : IDisposable
     private int generation;
     private DateTime next;
     private bool visibleFrame;
+    internal Snapshot Preview { get { return visibleFrame ? timeline.Current : null; } }
+    internal int Added { get { return timeline.Added; } }
     private string status = "等待画面";
 
     internal Watch(Target target, bool demo)
