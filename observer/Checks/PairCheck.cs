@@ -8,7 +8,8 @@ internal sealed class PairCheck
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private Watch source;
     private Snapshot previous;
-    private int generation;
+    private readonly Timeline sample = Timeline.ForControlledSample();
+    private int interruptions;
     private int matched;
     private int stableScans;
     private int lastScan;
@@ -20,10 +21,12 @@ internal sealed class PairCheck
     {
         var frame = watch.Preview;
         if (frame == null || watch.PanelArea != slot) return;
-        if (source != watch || generation != watch.Generation)
+        if (source != watch || interruptions != watch.Interruptions)
         {
             source = watch;
-            generation = watch.Generation;
+            interruptions = watch.Interruptions;
+            sample.Reset();
+            sample.Accept(sample.Generation, frame);
             previous = frame;
             matched = stableScans = 0;
             watch.TestStatus = "可以发送 · 等待第 1 条";
@@ -33,7 +36,8 @@ internal sealed class PairCheck
         if (frame != previous)
         {
             previous = frame;
-            int added = watch.Added;
+            sample.Accept(sample.Generation, frame);
+            int added = sample.Added;
             var tail = frame.Rows.Skip(frame.Rows.Length - added);
             bool valid = tail.All(row => row.Own && row.Text == "实时测试456");
             Audit.Write("pair update added=" + added + " valid=" + valid);

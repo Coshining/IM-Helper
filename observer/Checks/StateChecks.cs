@@ -11,8 +11,8 @@ internal static class StateChecks
 
     internal static void Run()
     {
-        var first = new Timeline();
-        var second = new Timeline();
+        var first = Timeline.ForControlledSample();
+        var second = Timeline.ForControlledSample();
         var own = new Bubble(true, "同文");
         var incoming = new Bubble(false, "同文");
         var pair = new Snapshot("甲", own, own);

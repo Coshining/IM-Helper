@@ -20,12 +20,17 @@ internal sealed class Snapshot
 
 internal sealed class Timeline
 {
+    private readonly bool controlledSample;
     private Bubble[] resumeAnchor;
     internal Snapshot Current { get; private set; }
     internal int Added { get; private set; }
     internal int Generation { get; private set; }
     internal bool Baseline { get; private set; }
     internal DateTime Updated { get; private set; }
+
+    internal Timeline() { }
+    private Timeline(bool controlledSample) { this.controlledSample = controlledSample; }
+    internal static Timeline ForControlledSample() { return new Timeline(true); }
 
     internal void Reset()
     {
@@ -48,7 +53,7 @@ internal sealed class Timeline
     {
         if (generation != Generation) return false;
         if (next == null || String.IsNullOrWhiteSpace(next.Title)) { Reset(); return false; }
-        if (Current != null && Current.Title != next.Title) Reset();
+        if (Current != null && (!controlledSample || Current.Title != next.Title)) Reset();
         Baseline = Current == null;
         Added = 0;
         if (!Baseline)

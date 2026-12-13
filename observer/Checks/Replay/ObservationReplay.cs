@@ -72,6 +72,31 @@ internal static class ObservationReplay
         Desktop.Layers[0] = main;
     }
 
+    private static void UnverifiedCounts(Surface main)
+    {
+        var other = new Surface(2, Kind.Chat, "A", new Rectangle(1100, 0, 600, 640), 1);
+        Desktop.Layers.Add(other);
+        using (var first = new Watch(main.Target, false))
+        using (var second = new Watch(other.Target, false))
+        {
+            Tick(first, main);
+            Tick(second, other);
+            Finish(first, main);
+            Finish(second, other);
+            int generation = first.Generation;
+            main.Frame = other.Frame = 2;
+            Tick(first, main);
+            Tick(second, other);
+            Finish(first, main);
+            Finish(second, other);
+            Require(first.Preview == Recognizer.Frames[2] && second.Preview == first.Preview &&
+                first.Added == 0 && second.Added == 0, "count.unverifiedDualPreview");
+            Require(first.Generation > generation, "count.sameNameNewBaseline");
+        }
+        main.Frame = 1;
+        Desktop.Layers.Remove(other);
+    }
+
     private sealed class SyntheticBinding : IObservationBinding
     {
         internal Surface Source;
@@ -106,6 +131,11 @@ internal static class ObservationReplay
     [STAThread]
     private static int Main()
     {
+        StateChecks.Run();
+        var sample = Timeline.ForControlledSample();
+        Require(sample.Accept(0, ReadOnlyChecks.View("A", "x")) && sample.Added == 0 &&
+            sample.Accept(0, ReadOnlyChecks.View("A", "x", "x")) && sample.Added == 1 &&
+            sample.Accept(0, ReadOnlyChecks.View("A", "x", "x")) && sample.Added == 0, "count.controlledPair");
         const string qt = "Qt51514QWindowIcon";
         Require(Weixin.Classify(qt, "普通窗口") == Kind.Unknown && Weixin.Classify(qt, "文件传输助手") == Kind.Unknown &&
             Weixin.Classify(qt, "微信") == Kind.Unknown, "role.noCaptionTrust");
@@ -125,6 +155,7 @@ internal static class ObservationReplay
         OnResolve = delegate { };
         MissingNotification(surface);
         BindingRevocation(surface);
+        UnverifiedCounts(surface);
         foreach (var kind in new[] { Weixin.Classify("mmui::ChatSingleWindow", "A"), Weixin.Classify(qt, "A", true, true) })
         {
             var chat = new Surface(2, kind, "A", surface.Area, 1);
@@ -164,7 +195,7 @@ internal static class ObservationReplay
             Finish(watch, surface);
             Require(!watch.RevalidatePreview(generation, old) && watch.Preview != null, "action.oldSnapshot");
             surface.Frame = 3;
-            Require(!watch.RevalidatePreview(generation, watch.Preview) && watch.Preview == null, "action.betweenTicks");
+            Require(!watch.RevalidatePreview(watch.Generation, watch.Preview) && watch.Preview == null, "action.betweenTicks");
             Tick(watch, surface);
             Finish(watch, surface);
             var beforeLock = watch.Preview;

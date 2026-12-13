@@ -53,7 +53,8 @@ try {
     [IO.File]::WriteAllText("$out/Host.cs",$hostSource.Replace('System.Windows.Forms.Timer','OfflineTimer'))
     [IO.File]::WriteAllText("$out/Watch.cs",(Source 'observer/Watch.cs').Replace('DateTime.UtcNow','ReplayClock.UtcNow'))
     $files = @($common | Where-Object { (Split-Path -Leaf $_) -ne 'WindowLifetime.cs' })
-    $files += @("$out/Host.cs","$out/Watch.cs","$out/Safe.cs",(Join-Path $root 'observer/Checks/Replay/ObservationReplay.cs'))
+    $files += @("$out/Host.cs","$out/Watch.cs","$out/Safe.cs",(Join-Path $root 'observer/Checks/Replay/ObservationReplay.cs'),
+        (Join-Path $root 'observer/Checks/StateChecks.cs'))
     $life = Source 'observer/Observation/WindowLifetime.cs'
     $start = $life.IndexOf('[DllImport(')
     $life = $life.Remove($start, $life.IndexOf('private readonly Target target;') - $start)
@@ -77,10 +78,13 @@ try {
     $results = @(& $exe)
     if ($LASTEXITCODE -notin @(0,2)) { throw 'Replay failed' }
     $results | ForEach-Object { Report $_ }
-    $external = @('T02.namesake','T02.dualDelta','T01.maximized')
-    $failures = @($results | Where-Object { $_ -like 'FAIL *' -and ($_ -split ' ')[1] -notin $external })
-    Report "observationFailures=$($failures.Count) externalCases=$($external -join ',')"
-    if ($failures.Count) { exit 2 }
+    $legacy = @('T08.append','T08.rescan','T08.direction','T08.shift','T08.steady','T02.dualDelta','T01.maximized')
+    $failures = @($results | Where-Object { $_ -like 'FAIL *' -and ($_ -split ' ')[1] -notin $legacy })
+    $unsafe = @($results | Where-Object { $_ -match ' T08\.(append|rescan|direction|shift) ' -and $_ -notmatch ' actual=0/True ' })
+    Report "legacyDifferences=$($legacy -join ',') unexpected=$($failures.Count) unsafe=$($unsafe.Count)"
+    $cases = @($results -match '^(PASS|FAIL) T\d+\.' | ForEach-Object { ($_ -split ' ')[1] } | Sort-Object -Unique)
+    if ($failures.Count -or $unsafe.Count -or $cases.Count -ne 45 -or
+        !($results -match ' T02.dualDelta .*first=0 second=0') -or !($results -match ' T08.steady scans=10 lastDelta=0 count=2')) { exit 2 }
     Build $files @('/define:OBSERVATION_REPLAY,LIFETIME','/target:exe','/main:ObservationReplay',"/out:$out/Actions.exe")
     & "$out/Actions.exe" | ForEach-Object { Report $_ }
     if ($LASTEXITCODE) { throw 'Action validation failed' }

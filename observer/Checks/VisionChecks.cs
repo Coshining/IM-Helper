@@ -32,7 +32,7 @@ internal static class VisionChecks
 
     internal static void Run()
     {
-        var timeline = new Timeline();
+        var timeline = Timeline.ForControlledSample();
         using (var reader = new Recognizer())
         foreach (int count in new[] { 0, 1, 2, 2, 3, 3 })
         {
@@ -68,7 +68,7 @@ internal static class VisionChecks
             Audit.Write("sample skipped: " + (area.IsEmpty ? "hidden" : "obstructed or outside screen"));
             return;
         }
-        var timeline = new Timeline();
+        var timeline = Timeline.ForControlledSample();
         using (var reader = new Recognizer())
         for (int index = 0; index < 3; index++)
         using (var image = Desktop.Capture(target, Desktop.Bounds(target.Handle)))
@@ -95,7 +95,7 @@ internal static class VisionChecks
             }) >= 12).ToArray();
         int gap = Array.FindIndex(greenRows, row => row > (greenRows.First() + greenRows.Last()) / 2);
         StateChecks.Require(gap > 0 && greenRows[gap] - greenRows[gap - 1] > 2, "pair_gap");
-        var timeline = new Timeline();
+        var timeline = Timeline.ForControlledSample();
         using (var single = (Bitmap)image.Clone())
         {
             using (var canvas = Graphics.FromImage(single))

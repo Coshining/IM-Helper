@@ -14,7 +14,7 @@ internal interface IObservationBinding
 internal sealed class Watch : IDisposable
 {
     internal readonly Target Target;
-    private readonly Timeline timeline = new Timeline();
+    private readonly Timeline timeline;
     private readonly Sidebar panel;
     private readonly bool demo;
     private readonly WindowLifetime lifetime;
@@ -40,6 +40,7 @@ internal sealed class Watch : IDisposable
     internal Rectangle PanelArea { get { return panel.Visible ? Desktop.Bounds(panel.Handle) : Rectangle.Empty; } }
     internal int Scans { get; private set; }
     internal int Generation { get { return timeline.Generation; } }
+    internal int Interruptions { get; private set; }
     internal string TestStatus { get; set; }
     private string status = "等待画面";
 
@@ -47,6 +48,7 @@ internal sealed class Watch : IDisposable
     {
         Target = target;
         this.demo = demo;
+        timeline = demo ? Timeline.ForControlledSample() : new Timeline();
         this.binding = binding;
         if (!demo) lifetime = new WindowLifetime(target);
         panel = new Sidebar(timeline, demo ? "模拟数据" : "本机 OCR");
@@ -69,6 +71,7 @@ internal sealed class Watch : IDisposable
 
     internal void Interrupt()
     {
+        Interruptions++;
         panel.Hide();
         if (last != null || timeline.Current != null) timeline.Reset();
         visibleFrame = false;
