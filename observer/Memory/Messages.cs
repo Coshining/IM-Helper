@@ -21,6 +21,12 @@ namespace IMHelper.Memory
         public readonly DateTimeOffset? Time;
         public readonly Precision Precision;
         internal readonly string Digest;
+        internal long SourcePosition { get; private set; }
+
+        internal void MarkTail(long position)
+        {
+            if (position > 0) SourcePosition = position;
+        }
 
         public Observation(Direction direction, string text, string speaker = null, string nativeId = null,
             MessageKind kind = MessageKind.Text, DateTimeOffset? time = null, Precision precision = Precision.Exact)
@@ -65,6 +71,7 @@ namespace IMHelper.Memory
     {
         [DataMember] public Guid Id { get; private set; }
         [DataMember] public long Sequence { get; private set; }
+        [DataMember] public long SourcePosition { get; private set; }
         [DataMember] public Capture Origin { get; private set; }
         [DataMember] public Direction Direction { get; private set; }
         [DataMember] public MessageKind Kind { get; private set; }
@@ -82,6 +89,7 @@ namespace IMHelper.Memory
         {
             Id = Guid.NewGuid();
             Sequence = sequence;
+            SourcePosition = row.SourcePosition;
             Origin = capture;
             Direction = row.Direction;
             Kind = row.Kind;
@@ -168,6 +176,20 @@ namespace IMHelper.Memory
 
         internal int? Locate(Observation[] page, bool older)
         {
+            if (!older && Rows.Count > 0 && page.Length > 0)
+            {
+                long previous = Rows[Rows.Count - 1].SourcePosition;
+                long latest = page[page.Length - 1].SourcePosition;
+                if (previous > 0 && latest > 0)
+                {
+                    long distance = latest - previous;
+                    if (distance < 0 || distance > page.Length) return null;
+                    int aligned = Rows.Count - page.Length + (int)distance;
+                    for (int index = Math.Max(0, -aligned); index < page.Length - distance; index++)
+                        if (!Rows[aligned + index].Matches(page[index])) return null;
+                    return aligned;
+                }
+            }
             int best = 0;
             int? offset = null;
             for (int step = 0; step < Rows.Count + page.Length - 1; step++)

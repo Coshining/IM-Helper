@@ -66,6 +66,7 @@ namespace IMHelper.Memory
                     bubble.Own ? Direction.Own : Direction.Peer, bubble.Text,
                     turn.Scope.Group && !bubble.Own && index == rows.Length - 1 ? turn.Identity.Speaker : null)).ToArray();
                 if (turn.Scope.Group) AlignSpeakers(archive.Service.ReadHistory(archive.Chat).Messages, observations);
+                observations[observations.Length - 1].MarkTail(turn.Identity.SourcePosition);
                 if (!turn.Verified) return;
                 continuity.Resume(turn, archive);
                 result = archive.Service.Merge(archive.Chat, turn.Baseline ? Capture.Baseline : Capture.Live, true, observations);

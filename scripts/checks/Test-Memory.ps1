@@ -229,6 +229,57 @@ static class MemoryChecks
     }
 
 #if IMHELPER_APP
+    static void CheckPositions(string path)
+    {
+        using (var stop = new CancellationTokenSource())
+        {
+            var scope = new DesktopScope("a","id",false,false,stop.Token);
+            var bridge = new MemoryBridge(path);
+            var app = new DesktopModules(bridge);
+            using (var record = new DesktopArchive(path,scope,"test","标题",true))
+                record.Service.Consent(record.Chat,true,false);
+            int incoming = 0, added = 0;
+            Action<DesktopTurn,MergeResult> track = (turn,result)=> { incoming += result.NewIncoming.Length; added += result.Added; };
+            bridge.Merged += track;
+            Func<int,int,bool,DesktopTurn> frame = (window,position,baseline)=>{
+                var view = new Snapshot("标题",new Bubble(false,"相同正文"));
+                var turn = new DesktopTurn(scope,new IntPtr(window),position,view,stop.Token,baseline);
+                turn.Identity = new VerifiedIdentity("test","a","id",false,null,window,position+1,position+1,stop.Token,()=>true,position);
+                return turn;
+            };
+            app.Publish(frame(11,70,true));
+            app.Publish(frame(22,70,true));
+            app.Publish(frame(22,71,false));
+            app.Publish(frame(11,71,false));
+            Check(added == 2 && incoming == 1,"distinct tail: added="+added+" incoming="+incoming);
+            app.Publish(frame(11,72,false));
+            Check(added == 3 && incoming == 2,"alternating windows");
+            bridge.Manage(scope,"test","标题",false,record=>record.Service.Consent(record.Chat,false,false));
+            app.Publish(frame(11,73,false));
+            Check(added == 3 && incoming == 2,"revoked observation");
+            bridge.Manage(scope,"test","标题",false,record=>record.Service.Consent(record.Chat,true,false));
+            app.Publish(frame(11,74,false));
+            Check(incoming == 2,"reauthorization rebaseline");
+            bridge = new MemoryBridge(path);
+            bridge.Merged += track;
+            app = new DesktopModules(bridge);
+            int saved = added;
+            app.Publish(frame(11,74,true));
+            Check(added == saved && incoming == 2,"restart same anchor");
+            app.Publish(frame(11,75,false));
+            Check(added == saved+1 && incoming == 2,"gap stays paused");
+            bridge.Manage(scope,"test","标题",false,record=>record.Service.ConfirmCoverage(record.Chat));
+            app.Publish(frame(11,76,true));
+            app.Publish(frame(11,77,false));
+            Check(incoming == 3,"fresh coverage");
+            bridge.Observe(frame(11,0,false));
+            Check(incoming == 3,"no live without source position");
+            stop.Cancel();
+            bridge.Observe(frame(11,78,false));
+            Check(incoming == 3,"ended scope");
+        }
+    }
+
     static void CheckBridge(string path)
     {
         using (var stop = new CancellationTokenSource())
@@ -422,6 +473,7 @@ static class MemoryChecks
             NativeReplay(args[0]);
 #if IMHELPER_APP
             CheckBridge(Path.Combine(args[0],"flow"));
+            CheckPositions(Path.Combine(args[0],"anchors"));
             Desktop(Path.Combine(args[0],"desktop"));
             RevokeDuringReply(Path.Combine(args[0],"revoke"));
 #endif

@@ -87,6 +87,15 @@ namespace IMHelper.Memory
                     Release(binding);
                     return new MergeResult(data, 0, new Guid[0]);
                 }
+                if (!older && data.Rows.Count > 0 && rows[rows.Length - 1].SourcePosition > 0 &&
+                    rows[rows.Length - 1].SourcePosition <= data.Rows[data.Rows.Count - 1].SourcePosition)
+                {
+                    if (rows[rows.Length - 1].SourcePosition == data.Rows[data.Rows.Count - 1].SourcePosition &&
+                        data.Rows[data.Rows.Count - 1].Matches(rows[rows.Length - 1]) && atBottom && !data.HasGap)
+                        atTail.Add(binding);
+                    else Release(binding);
+                    return new MergeResult(data, 0, new Guid[0]);
+                }
                 int? overlap = data.Locate(rows, older);
                 bool gap = data.Rows.Count != 0 && !overlap.HasValue;
                 int start = overlap ?? (older ? -rows.Length : data.Rows.Count);
