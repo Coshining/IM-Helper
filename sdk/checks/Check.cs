@@ -25,6 +25,21 @@ internal static partial class Check
         Reject(() => Rpc.Parse(line.Replace("\"protocol\":1", "\"protocol\":1,\"protocol\":1")), "frame.key");
         Reject(() => Rpc.Parse(line.Replace("\"grants\"", "\"extra\":false,\"grants\"")), "params.additionalProperties");
         Reject(() => Rpc.Parse(line.Replace("\"observe\"", "true")), "params.grants[0]");
+        Rpc request = null;
+        int index = 0;
+        foreach (var sample in File.ReadLines("sdk/v1.examples.jsonl"))
+        {
+            index++;
+            try
+            {
+                var frame = Rpc.Parse(sample, request == null ? null : request.Method);
+                if (frame.Id == 0) continue;
+                if (request == null) request = frame;
+                else { Require(frame.Id == request.Id, "id"); request = null; }
+            }
+            catch (InvalidDataException error) { throw new InvalidDataException("协议样本 " + index + ": " + error.Message); }
+        }
+        Require(request == null && index == 27, "examples.count");
         Console.WriteLine("01 协议与字段校验通过");
     }
 
