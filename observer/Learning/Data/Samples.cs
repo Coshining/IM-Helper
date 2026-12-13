@@ -54,6 +54,8 @@ namespace IMHelper.Learning
     internal sealed class Samples
     {
         internal readonly List<Sample> Items = new List<Sample>();
+        internal readonly string Account;
+        internal readonly string[] Contacts;
         internal readonly List<string> Removed = new List<string>();
         internal const string Train = "训练", Validation = "验证", Hold = "留出";
 
@@ -70,7 +72,9 @@ namespace IMHelper.Learning
                 else Removed.Add(item.Source + "：重复或近似样本");
             }
             if (rows.Count == 0) throw new InvalidOperationException("没有可用样本。");
-            bool separate = rows.Select(item => item.Contact).Distinct().Count() > 1;
+            Account = rules.Account;
+            Contacts = rows.Select(item => item.Contact).Distinct().ToArray();
+            bool separate = Contacts.Length > 1;
             var groups = rows.GroupBy(item => separate ? item.Contact : item.Segment.ToString()).ToList();
             if (separate) groups = groups.OrderByDescending(group => group.Count()).ToList();
             int first = Math.Max(1, (int)Math.Round(rows.Count * 0.8));

@@ -18,6 +18,7 @@ namespace IMHelper.Learning
         {
             Require(State.Version == null, "请先撤销上批并核实云端清理。");
             Require(card != null && Privacy.Clean(card) == card, "请核对风格卡内容并脱敏。");
+            State.Owner = journal.Scope == null ? null : journal.Scope.Approve(samples);
             State.Source = source;
             State.Items = samples.Items.Select(sample => new Sample { Input = sample.Input, Reply = sample.Reply,
                 Origin = sample.Origin, Set = sample.Set }).ToList();

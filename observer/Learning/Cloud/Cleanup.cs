@@ -26,6 +26,7 @@ namespace IMHelper.Learning
 
     public sealed class CleanupBatch
     {
+        public Ownership Owner;
         public string Version, RevokedAt, ArchivedAt;
         public List<CleanupItem> Items = new List<CleanupItem>();
 
@@ -88,6 +89,12 @@ namespace IMHelper.Learning
     {
         internal void Revoke()
         {
+            DisableVersion();
+            journal.Save("已撤销并清理本地样本");
+        }
+
+        internal void DisableVersion()
+        {
             Require(State.Version != null, "没有当前版本。");
             State.Revoked = true;
             State.Active = Base;
@@ -95,7 +102,6 @@ namespace IMHelper.Learning
             State.Items.Clear(); State.Trials.Clear();
             State.Stage = "已停用并清理本地样本";
             State.EnsureCleanup();
-            journal.Save("已撤销并清理本地样本");
         }
 
         internal CleanupItem Target(string version, CleanupStep step)

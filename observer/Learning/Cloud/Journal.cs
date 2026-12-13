@@ -21,13 +21,14 @@ namespace IMHelper.Learning
         public List<Trial> Trials = new List<Trial>();
         public List<string> Events = new List<string>();
         public CleanupBatch Cleanup;
+        public Ownership Owner;
         public List<CleanupBatch> Archives = new List<CleanupBatch>();
 
         internal void EnsureCleanup()
         {
             if (Archives == null) Archives = new List<CleanupBatch>();
             if (!Revoked || Version == null || Cleanup != null) return;
-            Cleanup = new CleanupBatch { Version = Version, RevokedAt = DateTimeOffset.Now.ToString("o") };
+            Cleanup = new CleanupBatch { Version = Version, Owner = Owner, RevokedAt = DateTimeOffset.Now.ToString("o") };
             Cleanup.Sync(this);
         }
 
@@ -59,12 +60,25 @@ namespace IMHelper.Learning
         readonly string actor;
         readonly string correlation = Guid.NewGuid().ToString("N");
         internal Record State { get; private set; }
+        internal LearningScope Scope { get; private set; }
+        internal bool Exists { get { return File.Exists(path); } }
+
+        internal Journal(string root, string logs, LearningScope scope)
+            : this(scope.DirectoryFor(root), logs, scope.Account, scope.Contact)
+        {
+            Scope = scope;
+        }
+
+        internal static string Partition(string account, string contact)
+        {
+            return Privacy.Hash(account.Length + ":" + account + contact);
+        }
 
         internal Journal(string root, string logs, string account, string contact)
         {
             Workflow.Require(!String.IsNullOrWhiteSpace(account) && !String.IsNullOrWhiteSpace(contact), "先选定账号和单聊范围。");
             actor = Privacy.Hash(Environment.UserName + "\0" + account).Substring(0, 12);
-            var scope = Privacy.Hash(account.Length + ":" + account + contact);
+            var scope = Partition(account, contact);
             entropy = Encoding.ASCII.GetBytes(scope);
             path = Path.Combine(root, scope + ".bin");
             audit = logs;
@@ -92,10 +106,19 @@ namespace IMHelper.Learning
 
         internal void Save(string action)
         {
+            Locked(() => Commit(action));
+        }
+
+        internal void Locked(Action update)
+        {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            Directory.CreateDirectory(audit);
             using (File.Open(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
-            {
+                update();
+        }
+
+        internal void Commit(string action)
+        {
+                Directory.CreateDirectory(audit);
                 Workflow.Require(State.Revision == Read().Revision, "另一个窗口已更改任务，请重新读取。");
                 State.Revision = Guid.NewGuid().ToString("N");
                 State.Events.Add(DateTimeOffset.Now.ToString("o") + " " + actor + " 私聊规则v1 " + action + " " + State.Version);
@@ -107,7 +130,6 @@ namespace IMHelper.Learning
                 File.AppendAllText(file, DateTimeOffset.Now.ToString("o") + " " + correlation + " v1 " + action + Environment.NewLine);
                 foreach (var old in Directory.EnumerateFiles(audit, "learning-????????.log"))
                     if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-14)) File.Delete(old);
-            }
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
