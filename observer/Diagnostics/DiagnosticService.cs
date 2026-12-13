@@ -102,7 +102,7 @@ namespace IMHelper.Diagnostics
             string logs = LogRetention.ResolveLogsDirectory(root);
             if (logs == null) throw new InvalidOperationException("日志目录不可用、越界或不是应用自有目录。");
 
-            string fileName = "diagnostics-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".zip";
+            string fileName = "diagnostics-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") + ".zip";
             string output = Path.Combine(logs, fileName);
             using (var stream = File.Create(output))
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, false, new UTF8Encoding(false)))
