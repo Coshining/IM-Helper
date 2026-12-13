@@ -103,6 +103,7 @@ namespace IMHelper.WeixinDevice
                 preview.Review == null || preview.Review.Level == Risk.Block || !spent.Add(intent)) return null;
             var frame = session.Match(turn);
             if (frame == null || !frame.Target.Matches(preview.Target) || !frame.Unanswered ||
+                frame.SourcePosition <= 0 || frame.SourcePosition != turn.Identity.SourcePosition ||
                 !frame.WriteAllowed || !frame.AutoAllowed || !frame.Continuous || String.IsNullOrEmpty(frame.InputId) ||
                 (frame.Target.Group && (!frame.PublicOnly || !frame.GroupVerified))) return null;
             var ticket = pending = new Ticket(intent, turn, preview, frame, stop);

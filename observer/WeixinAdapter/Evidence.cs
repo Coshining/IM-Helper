@@ -53,7 +53,9 @@ namespace IMHelper.WeixinDevice
         internal bool WriteAllowed { get; set; }
         internal bool AutoAllowed { get; set; }
         internal bool GroupVerified { get; set; }
+        internal bool AbsolutePositionVerified { get; set; }
         internal long Tail { get { return Rows.Last().Position; } }
+        internal long SourcePosition { get { return AbsolutePositionVerified ? Tail : 0; } }
 
         internal bool Valid(DesktopScope scope)
         {
@@ -76,6 +78,7 @@ namespace IMHelper.WeixinDevice
         internal bool Same(Reading next)
         {
             return next != null && Target.Matches(next.Target) && Window == next.Window &&
+                AbsolutePositionVerified == next.AbsolutePositionVerified &&
                 ProcessStart == next.ProcessStart && InputId == next.InputId && Unresolved == next.Unresolved &&
                 Unanswered == next.Unanswered && Continuous == next.Continuous && WriteAllowed == next.WriteAllowed &&
                 AutoAllowed == next.AutoAllowed && GroupVerified == next.GroupVerified && PublicOnly == next.PublicOnly &&
@@ -92,15 +95,16 @@ namespace IMHelper.WeixinDevice
             if (!direct && mention == Mention.DirectVerified) mention = Mention.None;
             string body = String.Join("\n", Rows.Select(row => row.Body));
             Topic topic = body == "你好" || body == "您好" ? Topic.Greeting : body == "谢谢" ? Topic.Thanks : Topic.None;
+            bool writable = WriteAllowed && SourcePosition > 0;
             return new WriteContext {
-                Target = Target, IdentityVerified = true, Authorized = WriteAllowed, W3 = WriteAllowed,
-                W4 = WriteAllowed && Continuous && AutoAllowed, W7 = GroupVerified,
+                Target = Target, IdentityVerified = true, Authorized = writable, W3 = writable,
+                W4 = writable && Continuous && AutoAllowed, W7 = GroupVerified,
                 DetectsIntervention = AutoAllowed, Continuous = Continuous,
                 Round = new Incoming { WholeRound = body, Quotes = String.Join("\n", Rows.Select(row => row.Quote)),
                     Unresolved = Unresolved, AlreadyAnswered = !Unanswered, ReceivedUtc = Received,
                     PublicGroupSourcesOnly = PublicOnly, Mention = mention, Topic = topic,
                     Semantic = topic == Topic.None ? Risk.Unrated : Risk.Routine,
-                    Origin = baseline || !Continuous ? Origin.Baseline : Origin.Live }
+                    Origin = baseline || !Continuous || SourcePosition == 0 ? Origin.Baseline : Origin.Live }
             };
         }
     }
@@ -140,7 +144,7 @@ namespace IMHelper.WeixinDevice
                 if (next == null) { Reset(); return null; }
                 if (active != null && active.Same(next)) return current;
                 var stamp = next.Target;
-                bool baseline = active == null || !next.Continuous || active.Window != next.Window ||
+                bool baseline = active == null || !next.Continuous || next.SourcePosition == 0 || active.SourcePosition == 0 || active.Window != next.Window ||
                     active.ProcessStart != next.ProcessStart || !stamp.SameScope(active.Target) ||
                     stamp.Round <= active.Target.Round || stamp.Context <= active.Target.Context || next.Tail <= active.Tail;
                 Reset();
@@ -148,7 +152,7 @@ namespace IMHelper.WeixinDevice
                 revoked = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop);
                 ObservedChat bound = null;
                 var proof = new VerifiedIdentity(Plugin, stamp.Account, stamp.Chat, stamp.Group, stamp.Speaker,
-                    stamp.Binding, stamp.Round, stamp.Context, revoked.Token, () => Recheck(bound));
+                    stamp.Binding, stamp.Round, stamp.Context, revoked.Token, () => Recheck(bound), next.SourcePosition);
                 var view = new global::Snapshot(stamp.Chat, next.Rows.Select(row => new Bubble(false, row.Body)).ToArray());
                 return current = bound = new ObservedChat(view, next.Window, ++generation, baseline, proof);
             }
