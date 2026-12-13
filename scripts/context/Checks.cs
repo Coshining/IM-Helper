@@ -25,6 +25,8 @@ namespace IMHelper.Context
             yield return "T09-T12-desktop";
             PrivacyCases(root, project);
             yield return "T18-context";
+            ManagedCases(root);
+            yield return "R04-R14-managed-faq";
 #endif
         }
 

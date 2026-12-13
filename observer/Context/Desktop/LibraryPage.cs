@@ -18,6 +18,8 @@ namespace IMHelper.Context
         readonly DateTimePicker until = new DateTimePicker { Value = DateTime.Today.AddDays(31), Format = DateTimePickerFormat.Custom,
             CustomFormat = "yyyy-MM-dd HH:mm", Width = 180 };
         readonly CheckBox automatic = new CheckBox { Text = "允许依据此版进入托管判定", AutoSize = true };
+        readonly CheckBox cloud = new CheckBox { Text = "允许托管问答原句发送给已授权模型", AutoSize = true };
+        readonly CheckBox groupPublic = new CheckBox { Text = "本群可公开", AutoSize = true };
         Publication draft;
 
         internal LibraryPage(DesktopScope scope, Knowledge library) : base(scope)
@@ -26,6 +28,9 @@ namespace IMHelper.Context
             Row(versions, Command("查看", Inspect), Command("停用", () => Revoke(false)), Command("删除", () => Revoke(true)));
             Row(Label("库名"), name, Label("文档名"), title, Label("发布者"), publisher);
             Row(Label("有效至"), until, automatic);
+            cloud.Enabled = scope.VerifiedPlugin != null;
+            groupPublic.Enabled = cloud.Enabled && scope.Group;
+            Row(cloud, groupPublic);
             Row(Label("问"), question, Label("答"), answer);
             Row(Command("预览问答", () => Draft(Documents.Answer(question.Text, answer.Text))),
                 Command("导入文件", Import), Command("发布此草稿", Publish, true),
@@ -36,6 +41,8 @@ namespace IMHelper.Context
             foreach (Control field in new Control[] { name, title, publisher, question, answer }) field.TextChanged += InvalidateDraft;
             until.ValueChanged += InvalidateDraft;
             automatic.CheckedChanged += InvalidateDraft;
+            cloud.CheckedChanged += InvalidateDraft;
+            groupPublic.CheckedChanged += InvalidateDraft;
             Reload();
         }
 
@@ -79,7 +86,7 @@ namespace IMHelper.Context
 
         void Draft(Passage[] parts)
         {
-            draft = library.Draft(name.Text, title.Text, publisher.Text, parts, until.Value, automatic.Checked);
+            draft = library.Draft(name.Text, title.Text, publisher.Text, parts, until.Value, automatic.Checked, cloud.Checked, groupPublic.Checked);
             Status.Text = "草稿 v" + (draft.Version + 1) + "  ·  " + parts.Length + " 个片段，未发布";
             ShowParts(draft);
         }
@@ -93,8 +100,10 @@ namespace IMHelper.Context
         void Publish()
         {
             var item = CurrentDraft();
-            if (!Confirm("发布「" + item.Library + " / " + item.Name + "」v" + (item.Version + 1) + " 并替换本会话同名旧版？")) return;
+            if (!Confirm("发布「" + item.Library + " / " + item.Name + "」v" + (item.Version + 1) + " 并替换本会话同名旧版？" +
+                (item.Cloud ? "\n允许托管问答原句出机。" : "\n不允许托管问答出机。") + (item.GroupPublic ? "\n允许本群公开。" : ""))) return;
             library.Publish(item); Reload();
+            cloud.Checked = groupPublic.Checked = automatic.Checked = false;
         }
 
         Publication Selected()
@@ -116,6 +125,7 @@ namespace IMHelper.Context
             var item = Selected();
             draft = null; name.Text = item.Library; title.Text = item.Name; publisher.Text = item.Publisher;
             until.Value = new DateTime(item.Until, DateTimeKind.Utc).ToLocalTime(); automatic.Checked = item.Automatic;
+            cloud.Checked = item.Cloud; groupPublic.Checked = item.GroupPublic;
             Status.Text = item.ToString(); ShowParts(item);
         }
 

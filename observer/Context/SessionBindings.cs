@@ -51,6 +51,7 @@ namespace IMHelper.Context
         readonly SessionOwner owner;
         readonly Store<SessionBindings> store;
         readonly Func<bool> valid;
+        internal SessionOwner Owner { get { return owner; } }
 
         internal SessionStore(string root, SessionOwner owner, Func<bool> valid = null)
         {

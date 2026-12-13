@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Runtime.Serialization;
 
 namespace IMHelper.Context
 {
@@ -13,6 +14,9 @@ namespace IMHelper.Context
         internal int Version;
         internal long Until;
         internal bool Automatic, Disabled;
+        [OptionalField] internal string Plugin;
+        [OptionalField] internal bool Cloud;
+        [OptionalField] internal bool GroupPublic;
 
         public override string ToString()
         {
@@ -58,6 +62,7 @@ namespace IMHelper.Context
         readonly Store<List<Publication>> store;
         readonly Store<LibraryGrant> grant;
         readonly SessionStore session;
+        readonly string plugin;
         readonly string contact, owner;
         readonly Func<DateTime> now;
         internal event Action Changed;
@@ -80,6 +85,12 @@ namespace IMHelper.Context
             this.contact = Input.Required(contact, 256);
             grant = new Store<LibraryGrant>(root, GrantKey(account, contact));
             this.session = session;
+            if (session != null)
+            {
+                if (session.Owner.Account != account || session.Owner.Address != contact || session.Owner.Drill)
+                    throw new ContextError("会话归属不符。");
+                plugin = session.Owner.Plugin;
+            }
             now = clock ?? (() => DateTime.UtcNow);
         }
 
@@ -102,13 +113,18 @@ namespace IMHelper.Context
 
         internal Publication[] List()
         {
-            return store.Read(items => items.Where(item => item.Contact == contact).ToArray());
+            return store.Read(items => items.Where(InScope).ToArray());
         }
 
+        bool InScope(Publication item) { return item.Owner == owner && item.Plugin == plugin && item.Contact == contact; }
+
         internal Publication Draft(string library, string name, string publisher, Passage[] parts,
-            DateTime expires, bool automatic)
+            DateTime expires, bool automatic, bool cloud = false, bool groupPublic = false)
         {
+            if ((cloud && session == null) || (groupPublic && (session == null || !session.Owner.Group)))
+                throw new ContextError("请核验插件、账号及会话后再授权。");
             var draft = new Publication { Library = Input.Required(library), Name = Input.Required(name),
+                Plugin = plugin, Cloud = cloud, GroupPublic = groupPublic,
                 Publisher = Input.Required(publisher), Parts = parts, Contact = contact, Automatic = automatic, Owner = owner,
                 Until = expires.ToUniversalTime().Ticks, Id = Guid.NewGuid().ToString("N") };
             draft.Hash = Digest(draft);
@@ -127,12 +143,13 @@ namespace IMHelper.Context
 
         void Validate(IEnumerable<Publication> existing, Publication draft)
         {
-            if (draft.Owner != owner || draft.Contact != contact || draft.Until <= now().Ticks || Digest(draft) != draft.Hash)
+            if (!InScope(draft) || draft.Until <= now().Ticks || Digest(draft) != draft.Hash)
                 throw new ContextError("草稿已变更、过期或范围不符，请重新预览。");
             foreach (var item in existing)
             {
                 if (item.Hash == draft.Hash && (item.Id != draft.Id || (!item.Disabled &&
-                    item.Until == draft.Until && item.Automatic == draft.Automatic)))
+                    item.Until == draft.Until && item.Automatic == draft.Automatic && item.Cloud == draft.Cloud &&
+                    item.GroupPublic == draft.GroupPublic)))
                     throw new ContextError("资料重复：" + item.Name);
                 if (item.Name == draft.Name && (item.Id != draft.Id || item.Stamp != draft.Stamp))
                     throw new ContextError("当前版本已变更，请重新预览。");
@@ -144,10 +161,10 @@ namespace IMHelper.Context
         internal void Publish(Publication draft)
         {
             store.Update(items => {
-                Validate(items.Where(item => item.Contact == contact && item.Library == draft.Library), draft);
+                Validate(items.Where(item => InScope(item) && item.Library == draft.Library), draft);
                 var next = Input.Decode<Publication>(Input.Encode(draft));
                 next.Version++; next.Stamp = Guid.NewGuid().ToString("N");
-                items.RemoveAll(item => item.Id == draft.Id && item.Contact == contact);
+                items.RemoveAll(item => item.Id == draft.Id && InScope(item));
                 items.Add(next);
             });
             Notify();
@@ -156,7 +173,7 @@ namespace IMHelper.Context
         internal void Revoke(string stamp, bool delete)
         {
             store.Update(items => {
-                var item = items.SingleOrDefault(entry => entry.Contact == contact && entry.Stamp == stamp);
+                var item = items.SingleOrDefault(entry => InScope(entry) && entry.Stamp == stamp);
                 if (item == null) throw new ContextError("版本已变更，请刷新。");
                 if (delete) items.Remove(item);
                 else { item.Disabled = true; item.Stamp = Guid.NewGuid().ToString("N"); }
@@ -166,14 +183,15 @@ namespace IMHelper.Context
 
         internal Findings Preview(Publication draft, string query)
         {
-            if (draft.Owner != owner || draft.Contact != contact) throw new ContextError("草稿不属于本会话。");
+            if (!InScope(draft)) throw new ContextError("草稿不属于本会话。");
             return Rank(new[] { draft }, draft.Library, query, true);
         }
 
         internal Findings Search(string library, string query, bool priorPromiseConflict = false)
         {
             long time = now().Ticks;
-            var active = List().Where(item => item.Library == library && !item.Disabled && item.Until > time);
+            var active = List().Where(item => item.Library == library && !item.Disabled && item.Until > time &&
+                (!contact.StartsWith("group:", StringComparison.Ordinal) || item.GroupPublic));
             var result = Rank(active, library, query, false);
             return priorPromiseConflict ? new Findings(library, query, "与既有承诺冲突，请本人核对。", result.Hits) : result;
         }

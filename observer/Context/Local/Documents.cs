@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Runtime.Serialization;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -13,6 +14,8 @@ namespace IMHelper.Context
     internal sealed class Passage
     {
         internal string Location, Text, Index;
+        [OptionalField] internal string Question;
+        [OptionalField] internal string Answer;
     }
 
     internal static class Documents
@@ -51,7 +54,10 @@ namespace IMHelper.Context
 
         internal static Passage[] Answer(string question, string answer)
         {
-            return Split("问：" + Input.Required(question, 128) + " 答：" + Input.Required(answer, 340));
+            var parts = Split("问：" + Input.Required(question, 128) + " 答：" + Input.Required(answer, 340));
+            parts[0].Question = question;
+            parts[0].Answer = answer;
+            return parts;
         }
 
         internal static string Normalize(string text)

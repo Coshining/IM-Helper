@@ -22,6 +22,7 @@ namespace IMHelper.App
             Pages.Add("外部检索", scope => knowledgeBridge.Open(scope, root =>
                 new DifyPage(scope, new Dify(root, scope.Account, ContextBridge.Contact(scope)))));
             ContextSources.Add(knowledgeBridge.Supply);
+            ManagedKnowledge = knowledgeBridge.ResolveFaq;
             if (Actions != null) Actions = new ReferenceGuard(Actions, RecheckKnowledge);
         }
 
@@ -81,7 +82,7 @@ namespace IMHelper.App
         }
     }
 
-    internal sealed class ContextBridge
+    internal sealed partial class ContextBridge
     {
         sealed class Snapshot
         {
