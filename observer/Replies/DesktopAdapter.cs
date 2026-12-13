@@ -63,11 +63,7 @@ namespace IMHelper.App
         {
             if (turn == null || turn.Scope == null || turn.Stop.IsCancellationRequested || turn.Scope.Stop.IsCancellationRequested)
                 return ReplyDisplay.Empty("已暂停或轮次已结束。");
-            if (turn.Scope.Synthetic)
-            {
-                var sample = DemoReplyService.Sample();
-                return new Suggestions(sample.Candidates[0].Body, sample.Candidates[1].Body, sample.Basis, "离线虚构演示：" + sample.Risk);
-            }
+            if (turn.Scope.Synthetic) return DemoConversation.Suggest(turn, tone);
             if (!generating.Add(turn.Id)) return ReplyDisplay.Empty("本轮正在生成，请勿重复提交。");
             try
             {
