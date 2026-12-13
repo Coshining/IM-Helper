@@ -21,6 +21,7 @@ try {
         '/r:' + (Join-Path $framework "WPF/$_.dll")
     }
     $files = @(Get-ChildItem -LiteralPath (Join-Path $root 'observer/Moments'),$PSScriptRoot -Recurse -File -Filter '*.cs' | ForEach-Object FullName)
+    $files += @('App/DesktopGate','Windows/Desktop','Windows/Weixin','Observation/WindowLifetime','Audit') | ForEach-Object { Join-Path $root "observer/$_.cs" }
     $exe = Join-Path $bin 'Checks.exe'
     & "$framework/csc.exe" /nologo /langversion:5 /codepage:65001 /warnaserror /platform:x64 /r:System.Security.dll /r:System.Runtime.Serialization.dll "/out:$exe" @refs @files
     if ($LASTEXITCODE) { throw 'Build failed' }

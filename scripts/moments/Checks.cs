@@ -85,6 +85,7 @@ static partial class Checks
         {
             Replay(args[0]);
             Reports(args[0]);
+            Windows();
             Console.WriteLine(count);
             return 0;
         }

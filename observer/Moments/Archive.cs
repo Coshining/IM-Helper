@@ -16,6 +16,7 @@ namespace IMHelper.Moments
         internal bool Notify = false, SilentDaily = true;
         internal int Interval = 15, Cutoff = 1200, From = 480, Until = 1320, Cooldown = 15;
         internal string[] Follow = {}, Words = {}, Exclude = {}, Blocked = {};
+        internal string AccountControl = "", AuthorControl = "", StablePrefix = "";
 
         internal string Reason(string author, string text)
         {
