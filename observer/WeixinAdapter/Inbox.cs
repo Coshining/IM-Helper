@@ -15,6 +15,7 @@ namespace IMHelper.WeixinDevice
         internal bool Muted { get; set; }
         internal bool Pinned { get; set; }
         internal bool Verified { get; set; }
+        internal bool HintOnly { get; set; }
         internal int? Count { get; set; }
         internal string Key { get { return (Group ? "群:" : "私:") + Chat; } }
         internal bool CanOpen { get { return Verified && !String.IsNullOrWhiteSpace(Batch) && Count != 0; } }
@@ -27,6 +28,7 @@ namespace IMHelper.WeixinDevice
 
         public override string ToString()
         {
+            if (HintOnly) return Chat + (Count.HasValue ? " · 疑似 " + Count + " 条" : " · 数量未知") + " · 仅提示";
             return Key + (Pinned ? " · 置顶" : "") + (Muted ? " · 免打扰" : "") +
                 (Count.HasValue ? " · " + Count + " 条" : " · 有未读") + (CanOpen ? "" : " · 待核实");
         }
@@ -108,7 +110,7 @@ namespace IMHelper.WeixinDevice
                             if (row == null || String.IsNullOrWhiteSpace(row.Chat) || row.Count < 0)
                             { gap = "部分会话无法识别"; continue; }
                             if (excluded.Contains(row.Chat)) continue;
-                            if (!row.Verified) gap = "存在未核验会话";
+                            if (!row.Verified && gap == null) gap = "存在未核验会话";
                             fresh[row.Key] = row;
                         }
                         if (page.Last) { completed = true; break; }
@@ -119,7 +121,7 @@ namespace IMHelper.WeixinDevice
             }
             if (!Current(version)) return;
             Gap = gap ?? (completed ? null : "桌面占用、扫描中断或未到列表末尾");
-            if (Gap == null || gap == "账号或列表未核验") rows.Clear();
+            if (Gap == null || gap == "账号或列表未核验" || rows.Values.Any(row => row.HintOnly)) rows.Clear();
             foreach (var item in fresh.Values)
             {
                 if (item.Count == 0) rows.Remove(item.Key);

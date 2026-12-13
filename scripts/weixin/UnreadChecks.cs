@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Drawing;
 using System.Threading;
 using IMHelper.App;
 using IMHelper.WeixinDevice;
@@ -38,6 +39,16 @@ internal static partial class Checks
 
     private static void Discovery()
     {
+        using (var strip = new Bitmap(55, 160))
+        using (var graphics = Graphics.FromImage(strip))
+        using (var brand = new SolidBrush(Color.FromArgb(250, 81, 81)))
+        using (var near = new SolidBrush(Color.FromArgb(244, 83, 104)))
+        {
+            graphics.FillEllipse(brand, 10, 10, 14, 14);
+            graphics.FillEllipse(near, 10, 60, 14, 14);
+            Check(Badges.Count(strip, 96) == 1 && UiaInbox.Hint("合成\n[3条]提示") == 3 &&
+                UiaInbox.Hint("合成\n消息[9条]") == null, "visual hints");
+        }
         using (var stop = new CancellationTokenSource())
         {
             uint input = unchecked((uint)Environment.TickCount - 60000);
