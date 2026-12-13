@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using IMHelper.Decisions;
 using IMHelper.WeixinDevice;
 
-namespace IMHelper.Replies { internal sealed class ReplyContext { } }
+namespace IMHelper.Replies { internal sealed class ReplyContext { internal string Profile { get; set; } } }
 namespace IMHelper.App
 {
     internal sealed class DesktopGate { }
@@ -54,6 +54,8 @@ namespace IMHelper.App
     }
     internal sealed class Shell
     {
+        internal void Expire() { }
+        internal bool Valid { get { return true; } }
         internal bool AssistantOnly { get { return false; } }
         internal Field Status = new Field();
         internal bool Follow(IntPtr window) { return true; }
@@ -65,6 +67,10 @@ namespace IMHelper.App
     }
     internal sealed partial class DesktopHost : IDisposable
     {
+#if CONTINUITY
+        private readonly Shell picker = new Shell(), selection = null;
+        private void Pause() { throw new NotSupportedException(); }
+#endif
         private readonly DesktopModules modules;
         private readonly DesktopScope scope;
         private readonly ManualResetEvent stop = new ManualResetEvent(false);

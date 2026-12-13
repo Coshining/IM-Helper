@@ -5,7 +5,7 @@ using IMHelper.WeixinDevice;
 
 namespace IMHelper.App
 {
-    internal sealed class HostRounds : IDisposable
+    internal sealed partial class HostRounds : IDisposable
     {
         private readonly CancellationTokenSource stop = new CancellationTokenSource();
         private readonly DesktopModules modules;
@@ -20,6 +20,9 @@ namespace IMHelper.App
             modules = new DesktopModules { WriteDriver = device };
             modules.Observed += Trace.Publish;
             var scope = new DesktopScope("account", "peer", false, false, stop.Token);
+#if CONTINUITY
+            ConnectMemory(scope);
+#endif
             var first = new VerifiedChat(scope, () => main);
             var second = new VerifiedChat(scope, () => chat);
             device.Readers.Add(new IntPtr(11), first);
@@ -69,6 +72,9 @@ namespace IMHelper.App
             Expect(name + ".sameAnchor", 2, 1, 2, 1, 1);
             Both(12, true, split, reversed);
             Expect(name + ".sameTextNextAnchor", 3, 2, 3, 2, 1);
+#if CONTINUITY
+            CheckMemory(name, 3, 2);
+#endif
         }
 
         private void Untrusted()
@@ -80,6 +86,9 @@ namespace IMHelper.App
             Expect("trustRestoredBaseline", 5, 0, 1, 0, 1);
             Both(13, true, false, false);
             Expect("trustRestoredLive", 6, 1, 2, 1, 1);
+#if CONTINUITY
+            CheckRestored("restoreSameText", 6);
+#endif
         }
 
         private void BaselineRace()
@@ -91,6 +100,9 @@ namespace IMHelper.App
             main = Frame(11, 11, 11, true);
             left.Poll();
             Expect("baselineFirst", 2, 1, 2, 1, 1);
+#if CONTINUITY
+            CheckMemory("baselineFirst", 2, 1);
+#endif
         }
 
         private void Alternate()
@@ -100,6 +112,9 @@ namespace IMHelper.App
             Expect("alternate.first", 2, 1, 2, 1, 1);
             Both(12, true, true, false);
             Expect("alternate.second", 3, 2, 3, 2, 1);
+#if CONTINUITY
+            CheckMemory("alternate", 3, 2);
+#endif
         }
 
         private static int Main()
@@ -113,6 +128,12 @@ namespace IMHelper.App
                 using (var test = new HostRounds("race")) test.BaselineRace();
                 using (var test = new HostRounds("alternate")) test.Alternate();
                 Console.WriteLine("hostRounds pass={0} fail={1}", passed, failed);
+#if CONTINUITY
+                using (var test = new HostRounds("restart")) test.Restart();
+                using (var test = new HostRounds("single")) test.RestoreSingle();
+                Console.WriteLine("continuity pass={0} fail={1}", memoryPass, memoryFail);
+                if (memoryFail != 0) return 2;
+#endif
                 return failed == 0 ? 0 : 2;
             }
             catch (Exception error)

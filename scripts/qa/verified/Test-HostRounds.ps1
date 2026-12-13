@@ -1,10 +1,15 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param()
+param([ValidateSet('db5ebb3','358587e')][string]$Revision = 'db5ebb3')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 $commit = 'db5ebb336f7221375ea7441d2416456134072d32'
+$options = @('/define:IMHELPER_APP')
+if ($Revision -eq '358587e') {
+    $commit = '358587ead331de1fd35983b677608f8345e301ea'
+    $options += '/define:CONTINUITY'
+}
 $run = '{0:yyyyMMdd-HHmmss-fff}-{1}' -f [DateTime]::Now, $PID
 $out = Join-Path $root ".codex/qa/$run"
 $log = Join-Path $root "logs/qa-host-rounds-$run.log"
@@ -27,6 +32,10 @@ try {
     $whole = @('Timeline','App/Ports','WeixinAdapter/Evidence','Decisions/Desktop/WritePort',
         'Decisions/Contracts','Decisions/Policy','Decisions/DecisionEngine','Decisions/Vault',
         'Decisions/ReviewFlow','Decisions/Submission')
+    if ($Revision -eq '358587e') {
+        $whole += @('Memory/Context','Memory/History','Memory/Identity','Memory/MemoryService','Memory/Messages',
+            'Memory/Profile','Memory/Vault','Memory/Desktop/DesktopArchive','Memory/Desktop/MemoryBridge')
+    }
     $partial = @('App/DesktopHost','App/ReplyPane','Decisions/Desktop/DesktopAdapter','Decisions/Desktop/DecisionRouter')
     $paths = @(($whole + $partial) | ForEach-Object { "observer/$_.cs" })
     $zip = Join-Path $out 'source.zip'
@@ -51,12 +60,13 @@ try {
     [IO.File]::WriteAllText((Join-Path $out 'Router.cs'), $router)
     $files += @('HostMethods.cs','Router.cs') | ForEach-Object { Join-Path $out $_ }
     $files += @('HostFixtures.cs','HostRounds.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    if ($Revision -eq '358587e') { $files += Join-Path $PSScriptRoot 'Continuity.cs' }
     if (Select-String -LiteralPath $files -Pattern 'DllImport|CopyFromScreen|Process\.(Start\b|GetProcessById)|GetProcessesByName|AutomationElement|System\.Windows\.Forms\.Timer|System\.Windows\.Automation|PeekMessage|GetLastInputInfo|Clipboard\.|NotifyIcon|\.CommitAsync\(' -Quiet) {
         throw 'Unexpected native or write dependency'
     }
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     $exe = Join-Path $out 'HostRounds.exe'
-    & $compiler /nologo /codepage:65001 /target:exe /platform:x64 /warnaserror /define:IMHELPER_APP `
+    & $compiler /nologo /codepage:65001 /target:exe /platform:x64 /warnaserror @options `
         /r:System.Runtime.Serialization.dll /r:System.Security.dll "/out:$exe" @files | ForEach-Object { Report $_ }
     if ($LASTEXITCODE) { throw 'compile' }
     & $exe | ForEach-Object { Report $_ }
