@@ -116,7 +116,8 @@ internal sealed class Watch : IDisposable
     {
         return CanReuse(source.Resolve()) && StillBound(expectedGeneration, expected) &&
             !proof.Revoked && proof.IsCurrent(Target, expectedGeneration, expected) &&
-            StillBound(expectedGeneration, expected) && !proof.Revoked;
+            StillBound(expectedGeneration, expected) && !proof.Revoked &&
+            CheckFrame(new Weixin(Target, false), expectedGeneration, expected) && !proof.Revoked;
     }
 
     private bool CheckFrame(Weixin source, int expectedGeneration, Snapshot expected)

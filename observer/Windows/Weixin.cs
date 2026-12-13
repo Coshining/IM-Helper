@@ -41,8 +41,13 @@ internal interface IUnreadSource
 internal sealed class Weixin : IWindowSource
 {
     private readonly Target requested;
+    private readonly bool dispatchEvents;
 
-    internal Weixin(Target requested = null) { this.requested = requested; }
+    internal Weixin(Target requested = null, bool dispatchEvents = true)
+    {
+        this.requested = requested;
+        this.dispatchEvents = dispatchEvents;
+    }
 
     internal Target Resolve()
     {
@@ -68,10 +73,10 @@ internal sealed class Weixin : IWindowSource
         var found = new List<Target>();
         if (requested != null)
         {
-            Desktop.PollWindowEvents();
+            if (dispatchEvents) Desktop.PollWindowEvents();
             if (WindowLifetime.SameProcess(requested))
                 Inspect(found, requested.Handle, requested.Pid, requested.ProcessStart, requested.ThreadId);
-            Desktop.PollWindowEvents();
+            if (dispatchEvents) Desktop.PollWindowEvents();
             return found;
         }
         var clients = new Dictionary<int, long>();

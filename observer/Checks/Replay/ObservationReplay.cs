@@ -139,7 +139,9 @@ internal static class ObservationReplay
             Finish(watch, main);
             binding.View = watch.Preview;
             binding.Generation = watch.Generation;
-            Require(watch.Revalidate(binding.Generation, binding.View), "window.syntheticBinding");
+            int reads = main.Reads;
+            Require(watch.Revalidate(binding.Generation, binding.View) && main.Reads - reads == 3 && binding.Calls == 2,
+                "window.syntheticBinding");
             int resolutions = 0;
             OnResolve = delegate { if (++resolutions == 2) binding.Revoked = true; };
             Require(!watch.Revalidate(binding.Generation, binding.View) && watch.Preview == null,
@@ -177,6 +179,8 @@ internal static class ObservationReplay
         FinalBinding(surface, "Blur", (watch, proof) => Desktop.Foreground = IntPtr.Zero);
         FinalBinding(surface, "Generation", (watch, proof) => watch.Interrupt());
         FinalBinding(surface, "Revoked", (watch, proof) => proof.Revoked = true);
+        FinalBinding(surface, "ChangedFrame", (watch, proof) => surface.Frame = 2);
+        surface.Frame = 1;
         BindingRevocation(surface);
         UnverifiedCounts(surface);
         foreach (var kind in new[] { Weixin.Classify("mmui::ChatSingleWindow", "A"), Weixin.Classify(qt, "A", true, true) })
