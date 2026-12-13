@@ -31,6 +31,7 @@ internal static class DesktopCheck
                 {
                     Require(SetThreadDesktop(isolated), "isolated");
                     CheckGate();
+                    CheckSelection();
                     CheckPositions();
                     VerifyHost(stop);
                 }
@@ -60,6 +61,42 @@ internal static class DesktopCheck
                 input++;
                 Require(!second.Valid, "user");
             }
+        }
+    }
+
+    private static void CheckSelection()
+    {
+        int registrations = 0, reads = 0, callbacks = 0;
+        long clock = 0;
+        var target = new IntPtr(101);
+        var other = new IntPtr(102);
+        IntPtr chosen = IntPtr.Zero;
+        using (var picker = new WindowPicker(() => ++registrations == 1, () => registrations--,
+            () => { reads++; return target; }, () => clock))
+        {
+            Action<IntPtr> accept = value => { callbacks++; chosen = value; };
+            Require(picker.Arm(accept) && !picker.Arm(accept), "one-hotkey");
+            picker.Select(); picker.Select();
+            Require(chosen == target && registrations == 0 && reads == 1 && callbacks == 1, "select-once");
+            picker.Arm(accept); clock = 15000; picker.Expire();
+            Require(chosen == IntPtr.Zero && registrations == 0 && reads == 1, "timeout");
+            picker.Arm(accept); picker.Dispose(); picker.Select();
+            Require(registrations == 0 && reads == 1 && callbacks == 2, "cancel");
+        }
+        int checks = 0;
+        using (var selection = new Selection(target, () => target, () => { checks++; return true; }))
+        {
+            Require(selection.Valid, "initial-focus");
+            selection.Changed(other); selection.Changed(target);
+            Require(!selection.Valid && checks == 1, "focus-lost-no-rebind");
+        }
+        using (var selection = new Selection(target, () => other, () => { checks++; return true; }))
+            Require(!selection.Valid && checks == 1, "no-foreign-properties");
+        bool alive = true;
+        using (var selection = new Selection(target, () => target, () => alive))
+        {
+            alive = false; Require(!selection.Valid, "destroy");
+            alive = true; Require(!selection.Valid, "recycled");
         }
     }
 

@@ -16,6 +16,8 @@ namespace IMHelper.App
         private readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer { Interval = 120 };
         private readonly NotifyIcon tray;
         private readonly FollowWindow follow;
+        private readonly WindowPicker picker;
+        private Selection selection;
         private DesktopScope scope;
         private CancellationTokenSource session;
         private IDesktopObserver observer;
@@ -42,7 +44,9 @@ namespace IMHelper.App
             Console.FormClosing += delegate(object sender, FormClosingEventArgs args) {
                 if (exiting) return;
                 if (args.CloseReason != CloseReason.UserClosing) { Quit(); return; }
-                args.Cancel = true; Console.Hide();
+                args.Cancel = true;
+                if (session == null) Pause();
+                Console.Hide();
                 if (tray != null) tray.ShowBalloonTip(3000, "控制台已隐藏", "观察并未暂停。右键托盘可全部暂停或退出。", ToolTipIcon.Info);
             };
             Menu.Items.Add("打开控制台", null, delegate { Show(); });
@@ -63,6 +67,7 @@ namespace IMHelper.App
             }
             else { Console.Opacity = 0; Console.ShowInTaskbar = false; }
             Console.Show();
+            picker = test ? new WindowPicker(() => false, delegate { }, () => IntPtr.Zero, () => 0) : new WindowPicker(Console.Handle);
             modules.ContextInvalidated += InvalidateContext;
         }
 
@@ -116,21 +121,45 @@ namespace IMHelper.App
             { Console.Status.Text = "请填写本机账号档案及会话范围。"; return; }
             if (mode >= 2 && !Console.Consent.Checked)
             { Console.Status.Text = "未授权本次观察，插件未启动。"; return; }
-            var handle = Console.AssistantOnly ? AssistantTarget.Parse(Console.WindowId.Text) : IntPtr.Zero;
-            if (Console.AssistantOnly && (contact != "文件传输助手" || Console.Group.Checked || handle == IntPtr.Zero))
+            if (Console.AssistantOnly)
             {
-                Console.Consent.Checked = false;
-                Console.Status.Text = "未启动：必须指定已打开的前台文件传输助手独立窗句柄。";
+                if (contact != "文件传输助手" || Console.Group.Checked)
+                {
+                    Console.Consent.Checked = false;
+                    Console.Status.Text = "未启动：仅限已打开的前台文件传输助手独立窗。";
+                    return;
+                }
+                if (!picker.Arm(window => Guard(() => Selected(window))))
+                { Console.Status.Text = "组合键不可用，未选取窗口。"; return; }
+                Console.Picking(true);
+                Console.Status.Text = "15 秒内在目标独立窗按 Ctrl + Alt + F8，点全部暂停可取消。";
                 return;
             }
+            ActivateScope(IntPtr.Zero);
+        }
+
+        private void Selected(IntPtr window)
+        {
+            if (window == IntPtr.Zero || locked || exiting || !Console.AssistantOnly || !Console.Consent.Checked ||
+                (selection = Selection.Capture(window)) == null)
+            {
+                Pause(); Console.Status.Text = "选取超时或无法核验指定窗口，请重新授权。"; return;
+            }
+            ActivateScope(window);
+        }
+
+        private void ActivateScope(IntPtr handle)
+        {
+            int mode = Console.Mode.SelectedIndex;
             session = new CancellationTokenSource();
             scope = mode == 0 ? new DesktopScope("演练账号", "小林", false, true, session.Token) :
-                new DesktopScope(account, contact, Console.Group.Checked, false, session.Token, handle);
+                new DesktopScope(Console.Account.Text.Trim(), Console.Contact.Text.Trim(), Console.Group.Checked, false, session.Token, handle);
             Console.Bind(scope);
             if (mode == 0) { sample = -1; Sample(false); }
             if (mode >= 2)
             {
                 var selected = scope;
+                if (selection != null && !selection.Valid) { Pause(); return; }
                 var candidate = modules.Observers[Console.Mode.Text](selected);
                 if (selected != scope || selected.Stop.IsCancellationRequested || locked)
                 {
@@ -164,6 +193,11 @@ namespace IMHelper.App
 
         internal void Poll()
         {
+            picker.Expire();
+            if (selection != null && !selection.Valid)
+            {
+                Pause(); Console.Status.Text = "指定窗口失焦或已重建，授权作废。请重新选窗。"; return;
+            }
             if (observer != null)
             {
                 var frame = observer.Current;
@@ -182,7 +216,7 @@ namespace IMHelper.App
                     active = frame;
                     if (frame == null) Pane.Reset(false);
                     else Pane.Bind(scope, frame, () => !locked && !stop.WaitOne(0) && active == frame && observer != null &&
-                        (!Console.AssistantOnly || AssistantTarget.Valid(scope, frame)) &&
+                        (!Console.AssistantOnly || (selection != null && selection.Valid && AssistantTarget.Valid(scope, frame))) &&
                         observer.Current == frame && observer.Recheck(frame), successor);
                     if (Pane.Current == null) active = null;
                 }
@@ -215,6 +249,8 @@ namespace IMHelper.App
 
         private void Pause()
         {
+            picker.Dispose();
+            if (selection != null) { selection.Dispose(); selection = null; }
             modules.Gate.Pause();
             active = revoked = null;
             follow.Embed();
