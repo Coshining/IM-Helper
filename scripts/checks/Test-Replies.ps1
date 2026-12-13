@@ -210,10 +210,63 @@ static class Checks
     }
 
 #if IMHELPER_APP
+    static Suggestions Wait(Task<Suggestions> pending)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!pending.IsCompleted && clock.ElapsedMilliseconds < 3000) {
+            Application.DoEvents(); Thread.Sleep(5);
+        }
+        Check(pending.IsCompleted, "ui-timeout");
+        return pending.GetAwaiter().GetResult();
+    }
+
+    static void Sidebar(ReplyStore store)
+    {
+        var modules = new DesktopModules();
+        Check(modules.Replies != null && modules.Pages.ContainsKey("模型与费用"), "registration");
+        using (var scopeStop = new CancellationTokenSource())
+        using (var revoke = new CancellationTokenSource())
+        using (var stop = new CancellationTokenSource())
+        using (var owner = new Form()) {
+            var scope = new DesktopScope("account-demo", "contact-demo", false, false, scopeStop.Token);
+            var view = new Snapshot("demo-title", new Bubble(true, "first"), new Bubble(false, "second contact-demo"));
+            var turn = new DesktopTurn(scope, IntPtr.Zero, 1, view, stop.Token, false);
+            int enriched = 0, approvals = 0, before = calls;
+            int ui = Thread.CurrentThread.ManagedThreadId;
+            bool allow = false;
+            modules.ContextSources.Add((round, context) => {
+                enriched++;
+                context.Profile = "profile"; context.Evidence = Context().Evidence;
+                context.Skill = "skill"; context.Style = "style";
+            });
+            var adapter = new DesktopReplies(modules.Enrich, account => new CloudReplyService(store, Mock),
+                (window, preview, token) => { approvals++; return Task.FromResult(allow); });
+            var blocked = Wait(adapter.GenerateAsync(turn, "tone", owner));
+            Check(blocked.First == "" && blocked.Risk.Length > 0 && enriched == 0 && approvals == 0, "identity");
+            turn.Identity = new VerifiedIdentity("plugin", scope.Account, scope.Contact, false, "", 1, 1, 1, revoke.Token,
+                () => Thread.CurrentThread.ManagedThreadId == ui);
+            blocked = Wait(adapter.GenerateAsync(turn, "tone", owner));
+            Check(blocked.First == "" && approvals == 1 && calls == before, "denied");
+            allow = true;
+            respond = token => Task.FromResult(Response(Answer));
+            var shown = Wait(adapter.GenerateAsync(turn, "tone", owner));
+            Check(shown.First == "Hi!" && shown.Second == "Hello" && shown.Risk.Contains("本人") &&
+                shown.Basis.Contains("doc") && enriched == 2 && approvals == 2, "recommend");
+            Check(!sent.Contains(scope.Contact) && new[] {"profile", "skill", "style", "tone", "open weekends"}.All(sent.Contains), "enriched");
+            respond = token => { revoke.Cancel(); return Task.FromResult(Response(Answer)); };
+            Check(Wait(adapter.GenerateAsync(turn, "tone", owner)).First == "", "revoked");
+            var demo = new DesktopScope("demo", "demo", false, true, scopeStop.Token);
+            var synthetic = new DesktopTurn(demo, IntPtr.Zero, 1, view, stop.Token, false);
+            Wait(adapter.GenerateAsync(synthetic, "tone", owner));
+            Check(calls == before + 2 && approvals == 3 && enriched == 3, "synthetic");
+        }
+    }
+
     static void Desktop()
     {
         var store = new ReplyStore(Root, "desktop");
         store.Configure(Settings(), Key);
+        Sidebar(store);
         var plan = new CloudReplyService(store, Mock).Preview(Context());
         using (var scopeStop = new CancellationTokenSource()) {
             var scope = new DesktopScope("account-demo", "contact-demo", false, false, scopeStop.Token);
