@@ -1,0 +1,70 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+$commit = 'db5ebb336f7221375ea7441d2416456134072d32'
+$run = '{0:yyyyMMdd-HHmmss-fff}-{1}' -f [DateTime]::Now, $PID
+$out = Join-Path $root ".codex/qa/$run"
+$log = Join-Path $root "logs/qa-host-rounds-$run.log"
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $log))
+function Report([string]$message) {
+    $line = '{0:o} {1}' -f [DateTimeOffset]::Now, $message
+    Add-Content -LiteralPath $log -Encoding UTF8 -Value $line
+    Write-Output $line
+}
+function Source([string]$name) { [IO.File]::ReadAllText((Join-Path $out "observer/$name.cs")) }
+function Slice([string]$text, [string]$first, [string]$last) {
+    $start = $text.IndexOf($first, [StringComparison]::Ordinal)
+    $end = $text.IndexOf($last, [StringComparison]::Ordinal)
+    if ($start -lt 0 -or $end -le $start) { throw "Unmatched boundary: $first" }
+    return $text.Substring($start, $end - $start)
+}
+try {
+    Report "revision=$commit ps=$($PSVersionTable.PSVersion) log=qa-host-rounds-$run.log"
+    [void][IO.Directory]::CreateDirectory($out)
+    $whole = @('Timeline','App/Ports','WeixinAdapter/Evidence','Decisions/Desktop/WritePort',
+        'Decisions/Contracts','Decisions/Policy','Decisions/DecisionEngine','Decisions/Vault',
+        'Decisions/ReviewFlow','Decisions/Submission')
+    $partial = @('App/DesktopHost','App/ReplyPane','Decisions/Desktop/DesktopAdapter','Decisions/Desktop/DecisionRouter')
+    $paths = @(($whole + $partial) | ForEach-Object { "observer/$_.cs" })
+    $zip = Join-Path $out 'source.zip'
+    & git -C $root archive --format=zip "--output=$zip" $commit -- @paths
+    if ($LASTEXITCODE) { throw 'archive' }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $out)
+    $files = @($whole | ForEach-Object { Join-Path $out "observer/$_.cs" })
+    $code = 'using System; using System.IO; using System.Linq; using System.Threading; using IMHelper.Decisions; namespace IMHelper.App {'
+    $code += 'internal sealed partial class DesktopHost {' + (Slice (Source 'App/DesktopHost') 'internal void Poll()' 'private static void StopPart(') + '}'
+    $code += 'internal sealed partial class ReplyPane {' + (Slice (Source 'App/ReplyPane') 'internal void Reset(' 'private async void GenerateNow(') + '}'
+    $adapter = Source 'Decisions/Desktop/DesktopAdapter'
+    $code += (Slice $adapter 'internal sealed partial class DesktopModules' 'private System.Windows.Forms.Timer timer;').Replace('new DecisionRouter(this)', 'new DecisionRouter(this, Trace.Root)')
+    $code += Slice $adapter 'public int Pending' 'if (Application.MessageLoop)'
+    $code += '}' + (Slice $adapter 'private static Topic Classify(' 'if (timer != null)')
+    $code += $adapter.Substring($adapter.LastIndexOf('if (engine != null)', [StringComparison]::Ordinal))
+    $code = $code.Replace('bool observed = engine.Observe(data.Target, data.Round);','bool observed = engine.Observe(data.Target, data.Round); Trace.Record(data, observed);')
+    $code = $code.Replace('#endif','')
+    $code = $code.Replace('private bool submitting;', 'private bool submitting = false;')
+    $router = (Source 'Decisions/Desktop/DecisionRouter').Replace('if (turn != null) For(turn.Scope).Incoming', 'Trace.Feed(turn); if (turn != null) For(turn.Scope).Incoming')
+    [IO.File]::WriteAllText((Join-Path $out 'HostMethods.cs'), $code)
+    [IO.File]::WriteAllText((Join-Path $out 'Router.cs'), $router)
+    $files += @('HostMethods.cs','Router.cs') | ForEach-Object { Join-Path $out $_ }
+    $files += @('HostFixtures.cs','HostRounds.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    if (Select-String -LiteralPath $files -Pattern 'DllImport|CopyFromScreen|Process\.(Start\b|GetProcessById)|GetProcessesByName|AutomationElement|System\.Windows\.Forms\.Timer|System\.Windows\.Automation|PeekMessage|GetLastInputInfo|Clipboard\.|NotifyIcon|\.CommitAsync\(' -Quiet) {
+        throw 'Unexpected native or write dependency'
+    }
+    $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    $exe = Join-Path $out 'HostRounds.exe'
+    & $compiler /nologo /codepage:65001 /target:exe /platform:x64 /warnaserror /define:IMHELPER_APP `
+        /r:System.Runtime.Serialization.dll /r:System.Security.dll "/out:$exe" @files | ForEach-Object { Report $_ }
+    if ($LASTEXITCODE) { throw 'compile' }
+    & $exe | ForEach-Object { Report $_ }
+    $result = $LASTEXITCODE
+    if ($result -notin @(0,2)) { throw 'host replay' }
+    Report "completed exit=$result"
+    exit $result
+} catch {
+    Report "infrastructure_error line=$($_.InvocationInfo.ScriptLineNumber) type=$($_.Exception.GetType().Name)"
+    throw
+}
