@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 [CmdletBinding()]
-param()
+param([switch]$Desktop)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -237,11 +237,20 @@ static class MemoryChecks
 }
 '@
 try {
-    $entry = Join-Path $bin 'MemoryChecks.cs'
-    $exe = Join-Path $bin 'MemoryChecks.exe'
+    $name = if ($Desktop) { 'MemoryDesktopChecks' } else { 'MemoryChecks' }
+    $entry = Join-Path $bin "$name.cs"
+    $exe = Join-Path $bin "$name.exe"
     Set-Content -LiteralPath $entry -Value $checks -Encoding UTF8
     $source = Join-Path $root 'observer/Memory'
     $files = @($entry)
+    if ($Desktop) {
+        $files += '/define:IMHELPER_APP'
+        foreach ($file in 'App/Ports.cs','App/ConsoleWindow.cs','App/DesktopGate.cs','Timeline.cs','Audit.cs',
+            'Replies/ReplyContext.cs','Replies/ReplyPreview.cs','Replies/ReplyStore.cs','Replies/ReplyResult.cs',
+            'Replies/CloudReplyService.cs') {
+            $files += Join-Path $root "observer/$file"
+        }
+    }
     $files += @(Get-ChildItem -LiteralPath $source -Filter '*.cs' -File -Recurse | ForEach-Object FullName)
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     & $compiler /nologo /codepage:65001 /langversion:5 /platform:x64 /warnaserror "/out:$exe" @files
