@@ -27,6 +27,12 @@ internal static partial class Checks
                     try
                     {
                         var root = AutomationElement.FromHandle(handle);
+                        using (var stop = new CancellationTokenSource())
+                        {
+                            var scope = new IMHelper.App.DesktopScope("acct", "文件传输助手", false, false, stop.Token);
+                            var check = new IMHelper.WeixinDevice.Preflight(new IMHelper.WeixinDevice.Profile());
+                            Check(check.Inspect(scope, root, () => true).StartsWith("拒绝"), "identity fail closed");
+                        }
                         var edit = IMHelper.WeixinDevice.Elements.Unique(root, ControlType.Edit, null);
                         Check(edit != null, "editor");
                         var editor = new Editor(root, edit.Current.AutomationId);

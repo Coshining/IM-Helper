@@ -24,6 +24,12 @@ internal static partial class Checks
     {
         using (var stop = new CancellationTokenSource())
         {
+            var modules = new DesktopModules();
+            var target = new DesktopScope("acct", "文件传输助手", false, false, stop.Token);
+            using (var page = modules.Pages["微信设备"](target))
+            using (var reader = modules.Observers["普通微信 · 结构化核验"](target))
+                Check(modules.WriteDriver is WriteDriver && reader.Current == null &&
+                    modules.WriteDriver.Inspect(null) == null, "registration");
             var scope = new DesktopScope("acct", "group", true, false, stop.Token);
             var frame = Sample();
             using (var observer = new VerifiedChat(scope, () => frame))
