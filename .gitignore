@@ -1,0 +1,7 @@
+docs/
+discuss/
+logs/
+.codex/
+.env
+.env.*
+!.env.example
