@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using IMHelper.Context;
 using IMHelper.Replies;
@@ -20,6 +21,7 @@ namespace IMHelper.App
             Pages.Add("外部检索", scope => knowledgeBridge.Open(scope, root =>
                 new DifyPage(scope, new Dify(root, scope.Account, ContextBridge.Contact(scope)))));
             ContextSources.Add(knowledgeBridge.Supply);
+            if (Actions != null) Actions = new ReferenceGuard(Actions, RecheckKnowledge);
         }
 
         partial void RegisterSkill()
@@ -29,6 +31,53 @@ namespace IMHelper.App
         }
 
         internal bool RecheckKnowledge(DesktopTurn turn) { return knowledgeBridge.Current(turn); }
+    }
+
+    internal sealed class ReferenceGuard : IDesktopActions, IDecisionFeed
+    {
+        readonly IDesktopActions actions;
+        readonly Func<DesktopTurn, bool> current;
+
+        internal ReferenceGuard(IDesktopActions actions, Func<DesktopTurn, bool> current)
+        {
+            this.actions = actions;
+            this.current = current;
+        }
+
+        public int Pending { get { return actions.Pending; } }
+        public int Managed { get { return actions.Managed; } }
+        public void Invalidate(DesktopTurn turn) { actions.Invalidate(turn); }
+        public void Pause() { actions.Pause(); }
+
+        bool Valid(DesktopTurn turn)
+        {
+            return turn != null && (turn.Scope.Synthetic || current(turn));
+        }
+
+        static bool NeedsReferences(DesktopAction action)
+        {
+            return action == DesktopAction.Confirm || action == DesktopAction.Approve || action == DesktopAction.Manage;
+        }
+
+        public string BlockReason(DesktopTurn turn, DesktopAction action)
+        {
+            var reason = actions.BlockReason(turn, action);
+            if (!string.IsNullOrEmpty(reason) || !NeedsReferences(action)) return reason;
+            return Valid(turn) ? null : "资料或策略已失效，请重新核对。";
+        }
+
+        public Task<string> ExecuteAsync(DesktopTurn turn, DesktopAction action, string body, Func<bool> recheck)
+        {
+            if (!NeedsReferences(action)) return actions.ExecuteAsync(turn, action, body, recheck);
+            if (!Valid(turn)) return Task.FromResult("资料或策略已失效，请重新核对。");
+            return actions.ExecuteAsync(turn, action, body, () => recheck != null && recheck() && Valid(turn));
+        }
+
+        public void Incoming(DesktopTurn turn, Func<bool> recheck, Action<string> status)
+        {
+            var feed = actions as IDecisionFeed;
+            if (feed != null) feed.Incoming(turn, () => recheck != null && recheck() && Valid(turn), status);
+        }
     }
 
     internal sealed class ContextBridge
@@ -86,7 +135,6 @@ namespace IMHelper.App
             var grant = knowledge.Permission();
             string library = grant.Name, revision;
             var skill = new Strategies(root, scope.Account, Contact(scope)).Resolve(out revision);
-            used.Remove(turn);
             if (library == null && skill == null) return;
             var last = context.Messages.Last();
             if (!last.Incoming || string.IsNullOrWhiteSpace(last.Text)) throw new OperationCanceledException();
@@ -99,6 +147,7 @@ namespace IMHelper.App
                 context.Evidence = hits.Select(hit => new ReplyEvidence(hit.Name, hit.Version, hit.Location, hit.Quote)).ToArray();
             }
             if (skill != null) context.Skill = Trial.Prompt(skill, query);
+            used.Remove(turn);
             used.Add(turn, new Snapshot(grant, revision, stamp, query));
         }
 
