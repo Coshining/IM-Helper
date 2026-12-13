@@ -10,6 +10,7 @@ using Microsoft.Win32.SafeHandles;
 internal static class QuickAttach
 {
     private static readonly ConditionalWeakTable<Form, AttachButton> Buttons = new ConditionalWeakTable<Form, AttachButton>();
+    internal static event Action<Form> Detached;
 
     internal static Button Create(Form owner, Action<string> onIncoming, Action<string> onStatus)
     {
@@ -21,6 +22,18 @@ internal static class QuickAttach
     {
         AttachButton button;
         return owner != null && Buttons.TryGetValue(owner, out button) ? button.Current() : IntPtr.Zero;
+    }
+
+    internal static void Detach(Form owner)
+    {
+        AttachButton button;
+        if (owner != null && Buttons.TryGetValue(owner, out button)) button.Stop(null);
+    }
+
+    private static void NotifyDetached(Form owner)
+    {
+        var notify = Detached;
+        if (notify != null) notify(owner);
     }
 
     private sealed class Target : IDisposable
@@ -210,8 +223,9 @@ internal static class QuickAttach
                 NoSize | NoZOrder | NoActivate | NoOwnerZOrder);
         }
 
-        private void Stop(string reason)
+        internal void Stop(string reason)
         {
+            bool wasActive = timer.Enabled;
             timer.Stop();
             lock (gate)
             {
@@ -223,6 +237,7 @@ internal static class QuickAttach
             bool release = picking;
             picking = pressed = firstRelease = false;
             if (release && Capture) Capture = false;
+            if (wasActive) NotifyDetached(owner);
             if (disposed) return;
             Cursor = Cursors.Default;
             Text = "贴到微信";
