@@ -12,8 +12,10 @@ namespace IMHelper.Memory
     internal sealed class MemoryBridge
     {
         internal readonly string Root;
+        readonly DesktopContinuity continuity = new DesktopContinuity();
         internal MemoryBridge(string root) { Root = root; }
         internal event Action<DesktopScope> Invalidated;
+        internal event Action<DesktopTurn, MergeResult> Merged;
 
         internal void Manage(DesktopScope scope, string plugin, string title, bool create, Action<DesktopArchive> operation)
         {
@@ -44,12 +46,19 @@ namespace IMHelper.Memory
 
         void Notify(DesktopScope scope)
         {
+            continuity.Reset(scope);
             var notify = Invalidated;
             if (notify != null) notify(scope);
         }
 
         internal void Observe(DesktopTurn turn)
         {
+            MergeResult result = null;
+            if (!turn.Baseline && turn.Identity != null && turn.Identity.SourcePosition <= 0)
+            {
+                continuity.Reset(turn.Scope);
+                return;
+            }
             WithConsent(turn, false, delegate(DesktopArchive archive)
             {
                 var rows = turn.View.Rows;
@@ -58,8 +67,13 @@ namespace IMHelper.Memory
                     turn.Scope.Group && !bubble.Own && index == rows.Length - 1 ? turn.Identity.Speaker : null)).ToArray();
                 if (turn.Scope.Group) AlignSpeakers(archive.Service.ReadHistory(archive.Chat).Messages, observations);
                 if (!turn.Verified) return;
-                archive.Service.Merge(archive.Chat, turn.Baseline ? Capture.Baseline : Capture.Live, true, observations);
+                continuity.Resume(turn, archive);
+                result = archive.Service.Merge(archive.Chat, turn.Baseline ? Capture.Baseline : Capture.Live, true, observations);
+                continuity.Save(turn, archive, result);
             });
+            if (result == null) continuity.Reset(turn.Scope);
+            var notify = Merged;
+            if (result != null && notify != null && turn.Verified) notify(turn, result);
         }
 
         static void AlignSpeakers(Message[] previous, Observation[] rows)

@@ -229,6 +229,32 @@ static class MemoryChecks
     }
 
 #if IMHELPER_APP
+    static void CheckBridge(string path)
+    {
+        using (var stop = new CancellationTokenSource())
+        {
+            var scope = new DesktopScope("a","id",false,false,stop.Token);
+            var bridge = new MemoryBridge(path);
+            var app = new DesktopModules(bridge);
+            using (var record = new DesktopArchive(path,scope,"test","标题",true))
+                record.Service.Consent(record.Chat,true,false);
+            var bubble = new Bubble(false,"同文");
+            int incoming = 0, added = 0;
+            bridge.Merged += (turn,result)=> { incoming += result.NewIncoming.Length; added += result.Added; };
+            Action<int,string,Bubble[]> publish = (round,title,rows)=>{
+                var turn = new DesktopTurn(scope,new IntPtr(11),round,new Snapshot(title,rows),stop.Token,round == 1);
+                turn.Identity = new VerifiedIdentity("test","a","id",false,null,1,round,round,stop.Token,()=>true,100+rows.Length);
+                app.Publish(turn);
+            };
+            publish(1,"标题",new[]{bubble});
+            publish(2,"标题",new[]{bubble,bubble});
+            int liveAdded = added - 1;
+            publish(3,"id",new[]{bubble,bubble,bubble});
+            Check(liveAdded == 1 && incoming == 1 && added == 2,
+                "liveAdded="+liveAdded+" incoming="+incoming+" idTitleAdded="+(added-2));
+        }
+    }
+
     sealed class DeferredReply : IDesktopReplies
     {
         internal readonly TaskCompletionSource<Suggestions> Pending = new TaskCompletionSource<Suggestions>();
@@ -250,7 +276,7 @@ static class MemoryChecks
         using (var pane = new ReplyPane(app))
         {
             var scope = new DesktopScope("a","c",false,false,stop.Token);
-            var identity = new VerifiedIdentity("test","a","c",false,null,1,1,1,stop.Token,()=>true);
+            var identity = new VerifiedIdentity("test","a","c",false,null,1,1,1,stop.Token,()=>true,1);
             var sample = new Snapshot("合成",new Bubble(false,"方式"));
             using (var record = new DesktopArchive(path,scope,"test","合成",true))
                 record.Service.Consent(record.Chat,true,true);
@@ -360,10 +386,10 @@ static class MemoryChecks
                 record.Service.Consent(record.Chat,true,true);
             var sample = new Bubble(false,"同文");
             var firstTurn = new DesktopTurn(group,IntPtr.Zero,1,new Snapshot("群",sample),stop.Token,true);
-            firstTurn.Identity = new VerifiedIdentity("test","a","c",true,"甲",1,1,1,stop.Token,()=>true);
+            firstTurn.Identity = new VerifiedIdentity("test","a","c",true,"甲",1,1,1,stop.Token,()=>true,10);
             app.Publish(firstTurn);
             var secondTurn = new DesktopTurn(group,IntPtr.Zero,1,new Snapshot("群",sample,sample),stop.Token,false);
-            secondTurn.Identity = new VerifiedIdentity("test","a","c",true,"乙",1,2,2,stop.Token,()=>true);
+            secondTurn.Identity = new VerifiedIdentity("test","a","c",true,"乙",1,2,2,stop.Token,()=>true,11);
             app.Publish(secondTurn);
             app.Publish(secondTurn);
             using (var record = new DesktopArchive(path,group,"test","群",false))
@@ -395,6 +421,7 @@ static class MemoryChecks
             Profile(args[0]);
             NativeReplay(args[0]);
 #if IMHELPER_APP
+            CheckBridge(Path.Combine(args[0],"flow"));
             Desktop(Path.Combine(args[0],"desktop"));
             RevokeDuringReply(Path.Combine(args[0],"revoke"));
 #endif

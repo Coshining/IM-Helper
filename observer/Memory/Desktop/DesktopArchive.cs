@@ -1,10 +1,43 @@
 #if IMHELPER_APP
 using System;
 using System.Runtime.Serialization;
+using System.Runtime.CompilerServices;
 using IMHelper.App;
 
 namespace IMHelper.Memory
 {
+    internal sealed class DesktopContinuity
+    {
+        sealed class Tail
+        {
+            internal string Key;
+            internal Guid Revision;
+            internal long Position, Binding;
+            internal IntPtr Window;
+        }
+
+        readonly ConditionalWeakTable<DesktopScope, Tail> tails = new ConditionalWeakTable<DesktopScope, Tail>();
+
+        internal void Reset(DesktopScope scope) { tails.Remove(scope); }
+
+        internal void Resume(DesktopTurn turn, DesktopArchive archive)
+        {
+            Tail previous;
+            if (!tails.TryGetValue(turn.Scope, out previous)) return;
+            Reset(turn.Scope);
+            if (turn.Baseline || previous.Key != archive.Chat.Key || previous.Position >= turn.Identity.SourcePosition ||
+                (previous.Window == turn.Window && previous.Binding != turn.Identity.Binding)) return;
+            archive.Service.ResumeDesktop(archive.Chat, previous.Revision);
+        }
+
+        internal void Save(DesktopTurn turn, DesktopArchive archive, MergeResult result)
+        {
+            if (turn.Identity.SourcePosition <= 0 || !archive.Service.AtTail(archive.Chat) || !turn.Verified) return;
+            tails.Add(turn.Scope, new Tail { Key = archive.Chat.Key, Revision = result.Revision,
+                Position = turn.Identity.SourcePosition, Window = turn.Window, Binding = turn.Identity.Binding });
+        }
+    }
+
     internal sealed partial class Archive
     {
         [DataMember] internal bool AllowHistory, AllowProfile;
@@ -12,6 +45,21 @@ namespace IMHelper.Memory
 
     public sealed partial class MemoryService
     {
+        internal bool AtTail(Binding binding)
+        {
+            lock (gate) return IsCurrent(binding) && atTail.Contains(binding);
+        }
+
+        internal void ResumeDesktop(Binding binding, Guid previous)
+        {
+            lock (gate)
+            {
+                var data = Load(binding);
+                if (data.AllowHistory && !data.HasGap && data.Rows.Count != 0 && data.Revision == previous)
+                    atTail.Add(binding);
+            }
+        }
+
         internal Binding OpenDesktop(ChatScope scope, string id, string expectedTitle, bool create)
         {
             lock (gate)
