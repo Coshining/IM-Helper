@@ -19,6 +19,7 @@ namespace IMHelper.Decisions.Checks
             Recovery(directory);
             Reviews(directory);
             Submissions(directory);
+            DesktopCases(directory);
             string replay = Replay(directory, rounds);
             return replay + " assertions=" + assertions;
         }
