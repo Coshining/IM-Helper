@@ -52,10 +52,11 @@ namespace IMHelper.Privacy
 
         internal static bool Validate(PrivacyTarget target, PrivacyModule module, CleanupInventory snapshot)
         {
-            var ids = new HashSet<Guid>();
+            var ids = new HashSet<Tuple<ArtifactKind, Guid>>();
             return snapshot != null && snapshot.Module == module && target.SameAs(snapshot.Target) &&
                 snapshot.Revision != Guid.Empty && snapshot.Artifacts.All(item => item != null && target.SameAs(item.Owner) &&
-                    Allowed(module, item.Kind) && item.Id != Guid.Empty && ids.Add(item.Id)) && ValidCloud(target, snapshot.Cloud);
+                    Allowed(module, item.Kind) && item.Id != Guid.Empty && ids.Add(Tuple.Create(item.Kind, item.Id))) &&
+                ValidCloud(target, snapshot.Cloud);
         }
     }
 }
