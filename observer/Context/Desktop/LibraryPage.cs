@@ -61,6 +61,7 @@ namespace IMHelper.Context
 
         async void Import()
         {
+            Lifetime.Begin();
             try
             {
                 var path = Choose("知识文档|*.txt;*.md;*.docx;*.pdf");
@@ -73,7 +74,7 @@ namespace IMHelper.Context
                 Draft(parts);
             }
             catch (Exception error) { Report(error); }
-            finally { if (!Stop.IsCancellationRequested) Enabled = true; }
+            finally { Lifetime.End(); if (!Stop.IsCancellationRequested) Enabled = true; }
         }
 
         void Draft(Passage[] parts)

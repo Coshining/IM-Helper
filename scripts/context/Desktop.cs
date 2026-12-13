@@ -35,6 +35,7 @@ namespace IMHelper.Context
                 var turn = new DesktopTurn(scope, IntPtr.Zero, 1, null, stop.Token, false) {
                     Identity = new VerifiedIdentity("mock", "demo", "store", false, "", 1, 1, 1, stop.Token, () => true) };
                 var source = new ContextBridge(root);
+                Require(scope.BindPlugin(turn.Identity), "verified-plugin");
                 var modules = new DesktopModules();
                 int notices = 0;
                 modules.ContextInvalidated += affected => {

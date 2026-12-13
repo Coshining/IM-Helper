@@ -8,17 +8,44 @@ using IMHelper.App;
 
 namespace IMHelper.Context
 {
+    internal sealed class PageLifetime
+    {
+        internal readonly SessionOwner Owner;
+        internal readonly CancellationToken Stop;
+        readonly CancellationTokenSource pending;
+        int busy, disposed;
+
+        internal PageLifetime(DesktopScope scope)
+        {
+            string plugin = scope.VerifiedPlugin;
+            if (plugin != null) Owner = new SessionOwner(plugin, scope.Account, scope.Contact, scope.Group, scope.Synthetic);
+            pending = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop,
+                plugin == null ? CancellationToken.None : scope.PrivacyToken(plugin));
+            Stop = pending.Token;
+        }
+
+        internal bool Drained { get { return Stop.IsCancellationRequested && Volatile.Read(ref busy) == 0; } }
+        internal bool Ended { get { return Volatile.Read(ref disposed) != 0 && Drained; } }
+        internal void Begin() { Interlocked.Increment(ref busy); }
+        internal void End() { Interlocked.Decrement(ref busy); }
+        internal void Cancel() { if (!Stop.IsCancellationRequested) pending.Cancel(); }
+        internal void Close()
+        {
+            Cancel(); pending.Dispose(); Interlocked.Exchange(ref disposed, 1);
+        }
+    }
+
     internal abstract class ContextPage : FlowLayoutPanel
     {
-        readonly CancellationTokenSource pending;
+        internal readonly PageLifetime Lifetime;
         protected readonly CancellationToken Stop;
         protected readonly Label Status = Ui.Label("", 620);
 
         protected ContextPage(DesktopScope scope)
         {
-            pending = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop);
-            Stop = pending.Token;
-            Disposed += delegate { pending.Cancel(); pending.Dispose(); };
+            Lifetime = new PageLifetime(scope);
+            Stop = Lifetime.Stop;
+            Disposed += delegate { Lifetime.Close(); };
             FlowDirection = FlowDirection.TopDown;
             WrapContents = false;
             AutoScroll = true;
@@ -44,9 +71,10 @@ namespace IMHelper.Context
         {
             var button = Ui.Button(title, primary);
             button.Click += delegate {
-                if (Stop.IsCancellationRequested) return;
-                try { action(); }
+                Lifetime.Begin();
+                try { if (!Stop.IsCancellationRequested) action(); }
                 catch (Exception error) { Report(error); }
+                finally { Lifetime.End(); }
             };
             return button;
         }

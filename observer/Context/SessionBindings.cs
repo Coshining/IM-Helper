@@ -70,6 +70,11 @@ namespace IMHelper.Context
             return store.Read(data => { data.Check(owner); Authorize(data); return data; });
         }
 
+        internal void WithAccess(Action use)
+        {
+            store.Read(data => { data.Check(owner); Authorize(data); use(); return true; });
+        }
+
         internal void Update(Action<SessionBindings> edit)
         {
             store.Update(data => {

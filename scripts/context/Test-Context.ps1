@@ -1,4 +1,4 @@
-param([switch]$BuildOnly, [switch]$Desktop)
+param([switch]$BuildOnly, [switch]$Desktop, [switch]$ContextPrivacy)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $logs = Join-Path $root 'logs/context'
@@ -19,13 +19,24 @@ try {
     if (!$BuildOnly) { $sources += @(Get-ChildItem $PSScriptRoot -Filter '*.cs' -File | ForEach-Object FullName) }
     $out = Join-Path $logs "check-$id.dll"
     $target = '/target:library'
-    if ($Desktop) {
-        if ($BuildOnly) { $target = '/target:winexe'; $out = Join-Path $logs "check-$id.exe" }
+    if ($Desktop -or $ContextPrivacy) {
+        if ($BuildOnly -and !$ContextPrivacy) { $target = '/target:winexe'; $out = Join-Path $logs "check-$id.exe" }
         $framework = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319"
         $refs += @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { "/r:$framework/WPF/$_.dll" }
         $refs += '/define:IMHELPER_APP'
         $rsp = Join-Path $logs "$id.rsp"
-        $paths = @(Get-ChildItem 'observer' -Filter '*.cs' -File -Recurse | ForEach-Object { '"' + $_.FullName + '"' })
+        $files = @(Get-ChildItem 'observer' -Filter '*.cs' -File -Recurse)
+        if ($ContextPrivacy) {
+            Write-State 'context-binding-only'
+            $files = @(Get-ChildItem 'observer/Context' -Recurse -Filter '*.cs' -File)
+            $files += @(Get-ChildItem 'observer/Replies' -Filter '*.cs' -File | Where-Object Name -ne 'DesktopAdapter.cs')
+            $files += @(Get-ChildItem 'observer/Decisions' -Filter '*.cs' -File)
+            $files += @('Timeline','Audit','Diagnostics/LogRetention','App/Ports','App/ConsoleWindow','App/DesktopGate',
+                'App/Privacy/Revocation','Privacy/DesktopRegistration','Privacy/IPrivacyCleaner','Privacy/PrivacyRegistry',
+                'Privacy/PrivacyTarget','Privacy/Bindings/Context','Replies/Managed/IManagedReplies',
+                'Decisions/Desktop/WritePort','Diagnostics/RetentionPolicy') | ForEach-Object { Get-Item -LiteralPath "observer/$_.cs" }
+        }
+        $paths = @($files | ForEach-Object { '"' + $_.FullName + '"' })
         if (!$BuildOnly) { $paths += @(Get-ChildItem $PSScriptRoot -Filter '*.cs' -File | ForEach-Object { '"' + $_.FullName + '"' }) }
         [IO.File]::WriteAllLines($rsp,[string[]]$paths,[Text.Encoding]::UTF8)
         $sources = @("@$rsp")

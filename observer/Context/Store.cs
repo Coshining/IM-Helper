@@ -110,8 +110,17 @@ namespace IMHelper.Context
             try
             {
                 File.WriteAllBytes(temp, ProtectedData.Protect(bytes, entropy, DataProtectionScope.CurrentUser));
-                if (File.Exists(file)) File.Replace(temp, file, null);
-                else File.Move(temp, file);
+                if (!File.Exists(file)) { File.Move(temp, file); return; }
+                for (int retry = 0; ; retry++)
+                {
+                    try { File.Replace(temp, file, null); return; }
+                    catch (IOException error)
+                    {
+                        int code = error.HResult & 65535;
+                        if (retry >= 3 || (code != 32 && code != 1175)) throw;
+                        Thread.Sleep(25 * (retry + 1));
+                    }
+                }
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
         }

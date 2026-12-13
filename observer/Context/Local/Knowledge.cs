@@ -84,7 +84,11 @@ namespace IMHelper.Context
         }
 
         internal string Bound() { return Permission().Name; }
-        internal LibraryGrant Permission() { return session == null ? grant.Read(item => item) : session.Read().Library ?? new LibraryGrant(); }
+        internal LibraryGrant Permission()
+        {
+            if (session != null) return session.Read().Library ?? new LibraryGrant();
+            return grant.Read(item => item);
+        }
 
         internal void Bind(string library)
         {

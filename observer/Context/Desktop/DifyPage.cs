@@ -60,6 +60,7 @@ namespace IMHelper.Context
 
         async void Retrieve()
         {
+            Lifetime.Begin();
             try
             {
                 results.Clear(); Status.Text = "等待授权或检索结果…";
@@ -69,7 +70,7 @@ namespace IMHelper.Context
                 results.Text = findings.ToString(); Status.Text = "检索完成 · 仅供本机查看";
             }
             catch (Exception error) { Report(error); }
-            finally { if (!Stop.IsCancellationRequested) Enabled = true; }
+            finally { Lifetime.End(); if (!Stop.IsCancellationRequested) Enabled = true; }
         }
     }
 }

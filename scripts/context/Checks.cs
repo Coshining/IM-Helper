@@ -23,6 +23,8 @@ namespace IMHelper.Context
 #if IMHELPER_APP
             Desktop(root, project);
             yield return "T09-T12-desktop";
+            PrivacyCases(root, project);
+            yield return "T18-context";
 #endif
         }
 
