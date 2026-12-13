@@ -37,7 +37,7 @@ namespace IMHelper.Learning
 
         internal static string LocalRoot()
         {
-            string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string root = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
             if (String.IsNullOrEmpty(root)) throw new IOException();
             return Path.Combine(root, "IM-Helper", "Learning");
         }

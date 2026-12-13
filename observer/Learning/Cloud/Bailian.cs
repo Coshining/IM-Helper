@@ -155,10 +155,13 @@ namespace IMHelper.Learning
         internal string UploadSet(IEnumerable<Sample> items, string set)
         {
             if (set != Samples.Train && set != Samples.Validation) throw new InvalidOperationException("仅允许训练和验证集。");
+            var rows = items.ToArray();
+            if (rows.Any(item => !Privacy.Reviewed(item.Input) || !Privacy.Reviewed(item.Reply)))
+                throw new InvalidOperationException("样本未通过出机复核，请重新脱敏并批准。");
             using (var data = new MemoryStream())
             using (var form = new MultipartFormDataContent())
             {
-                foreach (var item in items.Where(item => item.Set == set))
+                foreach (var item in rows.Where(item => item.Set == set))
                 {
                     var line = Json(new Conversation { messages = new[] { new MessageBody("user", item.Input), new MessageBody("assistant", item.Reply) } });
                     data.Write(line, 0, line.Length); data.WriteByte(10);
@@ -195,6 +198,8 @@ namespace IMHelper.Learning
 
         internal string Infer(string model, string input, string style, out long tokens)
         {
+            if (!Privacy.Reviewed(input) || (style != null && !Privacy.Reviewed(style)))
+                throw new InvalidOperationException("来信或风格卡未通过出机复核。");
             var messages = new List<MessageBody>();
             if (!String.IsNullOrEmpty(style)) messages.Add(new MessageBody("system", style));
             messages.Add(new MessageBody("user", input));

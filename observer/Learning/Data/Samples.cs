@@ -17,7 +17,7 @@ namespace IMHelper.Learning
             text = text.Trim();
             if (Regex.IsMatch(Regex.Replace(text.Normalize(NormalizationForm.FormKC), @"[\s\p{Cf}]+", ""), Reject, RegexOptions.IgnoreCase)) return null;
             text = Regex.Replace(text, @"(?:订单号?|单号|快递号|运单号)[:：\s]*[\w-]+", "〈订单〉");
-            text = Regex.Replace(text, @"[\w.+-]+@[\w.-]+|(?:\+?\d[ -]?){7,}|(?:微信号|wxid)[:：_\s]*[\w-]+", "〈联系方式〉");
+            text = Regex.Replace(text, @"[\w.+-]+@[\w.-]+|[+＋(（]?\d(?:[\s\p{Cf}\p{Pd}.．。·•()（）/／]*\d){6,}|(?:微信号|wxid)[:：_\s]*[\w-]+", "〈联系方式〉");
             text = Regex.Replace(text, @"(?:地址|住址|寄到|住在|[\u4e00-\u9fa5]{2,}(?:路|街|巷|小区)\d)[^,。;\n]*", "〈地点〉");
             text = Regex.Replace(text, @"(?:姓名|收件人|联系人|我叫)[:：\s]*[\p{L}·]{2,}|[\u4e00-\u9fa5]{1,3}(?:先生|女士|经理|老师)", "〈称呼〉");
             if (names != null) foreach (string name in names.Where(item => !String.IsNullOrWhiteSpace(item)).OrderByDescending(item => item.Length))
@@ -28,6 +28,11 @@ namespace IMHelper.Learning
         internal static string Hash(string value)
         {
             using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(value))).Replace("-", "");
+        }
+
+        internal static bool Reviewed(string value)
+        {
+            return value != null && Clean(value) == value;
         }
     }
 
