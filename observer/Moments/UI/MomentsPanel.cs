@@ -87,7 +87,7 @@ namespace IMHelper.Moments
                 "　每 " + book.Rules.Interval + " 分钟定时检查（非实时）" : "");
         }
 
-        bool Save(bool render = true)
+        bool Save(bool render = true, bool preserveEdits = false)
         {
             if (!Active) return false;
             try
@@ -100,7 +100,7 @@ namespace IMHelper.Moments
                 state.Text = "加密保存失败，已暂停。更改可能未落盘，请检查存储后重新打开。";
                 return false;
             }
-            if (render) RefreshViews();
+            if (render) RefreshViews(preserveEdits);
             return true;
         }
 
@@ -121,7 +121,7 @@ namespace IMHelper.Moments
             var now = DateTime.Now;
             bool changed = book.Advance(now);
             string notice = book.TakeNotice(now);
-            if ((changed || notice != null) && !Save(changed)) return;
+            if ((changed || notice != null) && !Save(changed || notice != null, true)) return;
             if (notice != null) Notify(notice);
             if (running != null || now < due) return;
             using (var current = CancellationTokenSource.CreateLinkedTokenSource(stop))
@@ -136,7 +136,7 @@ namespace IMHelper.Moments
                     if (!Active || current.IsCancellationRequested && DateTime.Now < now.AddSeconds(20)) return;
                     poll.Apply(book);
                     due = poll.Failure != null ? now.AddSeconds(30) : now.AddMinutes(book.Rules.Interval);
-                    Save();
+                    Save(preserveEdits: true);
                     Audit.Write("moments v1 round=" + Guid.NewGuid().ToString("N") + " complete=" + (book.Complete == now) +
                         " ms=" + (long)(DateTime.Now - now).TotalMilliseconds);
                 }

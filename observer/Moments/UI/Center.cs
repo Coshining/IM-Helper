@@ -140,8 +140,11 @@ namespace IMHelper.Moments
             if (report != null) highlights.Items.AddRange(report.Items(book));
         }
 
-        void RefreshViews()
+        void RefreshViews(bool preserveEdits = false)
         {
+            var before = current;
+            string edited = comment.Text, privateBody = draft.Text;
+            bool confirmed = verified.Checked;
             Status(); rendering = true;
             var selected = reports.SelectedItem;
             reports.Items.Clear(); reports.Items.AddRange(book.Editions.ToArray());
@@ -155,6 +158,10 @@ namespace IMHelper.Moments
             if (list.SelectedIndex < 0 && list.Items.Count > 0) list.SelectedIndex = 0;
             rendering = false;
             SelectPost(list.SelectedItem as Post);
+            if (!preserveEdits || current == null || current != before || current.Ignored) return;
+            if (!comment.ReadOnly) comment.Text = edited;
+            if (privateBody != "" && current.Verified) { draft.ReadOnly = false; draft.Text = privateBody; }
+            verified.Checked = confirmed;
         }
     }
 

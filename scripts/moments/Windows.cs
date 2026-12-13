@@ -37,6 +37,7 @@ static partial class Checks
                 var tabs = panel.Controls.OfType<TabControl>().Single();
                 Check(tabs.TabCount == 3 && tabs.SelectedTab.Text == "授权与设置", "管理页默认关闭");
                 Check(tabs.TabPages[0].Text == "动态中心" && tabs.TabPages[1].Text == "跟进日报", "管理页入口");
+                panel.ReplayEdits(book, Start, Check);
             }
             var fake = new Fake();
             var poll = new Poll(gate, cancel.Token, book, Start);
@@ -55,6 +56,32 @@ static partial class Checks
             poll = new Poll(gate, cancel.Token, book, Start);
             poll.Run(fake);
             Check(fake.Steps == 2 && poll.Failure.Contains("让出"), "暂停打断");
+        }
+    }
+}
+
+namespace IMHelper.Moments
+{
+    internal sealed partial class MomentsPanel
+    {
+        internal void ReplayEdits(Book sample, DateTime now, Action<bool, string> check)
+        {
+            book = sample;
+            book.Rules.Analyze = true;
+            var round = new Round(book, now);
+            round.Page(new[] { new Entry(now, "林", "新店试营业", "刚刚"), new Entry(now, "林", "旧动态", "2分钟前") });
+            round.Apply(book);
+            RefreshViews();
+            check(!comment.ReadOnly && comment.Text.Contains("祝"), "命中可编辑");
+            verified.Checked = true;
+            CreateDraft();
+            check(!draft.ReadOnly && !verified.Checked, "一次性核实");
+            comment.Text = "编辑评论"; draft.Text = "本次草稿";
+            RefreshViews(true);
+            check(comment.Text == "编辑评论" && draft.Text == "本次草稿", "定时刷新保留编辑");
+            book.Posts.Clear();
+            RefreshViews(true);
+            check(comment.Text == "" && draft.Text == "" && current == null, "删除同步清空");
         }
     }
 }

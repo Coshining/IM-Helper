@@ -106,6 +106,7 @@ namespace IMHelper.Moments
                 if (!Confirm("清空本账号全部动态、断点和日报？下次检查将重建基线。")) return;
                 Cancel();
                 var active = book.Rules; book = new Book(); book.Configure(active, DateTime.Now);
+                if (active.Enabled) book.Status = "已清空，等待建立基线";
                 due = DateTime.Now; Save();
             }));
         }
