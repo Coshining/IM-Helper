@@ -82,6 +82,24 @@ namespace IMHelper.Moments
             book.Posts.Clear();
             RefreshViews(true);
             check(comment.Text == "" && draft.Text == "" && current == null, "删除同步清空");
+            using (var session = new CancellationTokenSource())
+            using (var token = new CancellationTokenSource())
+            {
+                var scope = new DesktopScope(account, contact, false, false, session.Token);
+                var turn = new DesktopTurn(scope, IntPtr.Zero, 1, new Snapshot(contact, new Bubble(false, "合成")), session.Token, false);
+                turn.Identity = new VerifiedIdentity("weixin", account, contact, false, "", 1, 1, 1, token.Token, () => true);
+                var entry = new Entry(DateTime.Now, "林", "新店", "刚刚");
+                var post = new Post(new Mark(entry, "", DateTime.Now), entry, "测试") { Verified = true };
+                book.Posts.Add(post);
+                RefreshViews();
+                Attach(scope, new WeakReference<DesktopTurn>(turn));
+                verified.Checked = true;
+                check(suggestion != null, "合成轮次关联");
+                draft.Text = "模拟已生成"; draft.ReadOnly = false;
+                token.Cancel();
+                check(suggestion == null && !verified.Checked && draft.ReadOnly && draft.Text == "" && !draft.CanUndo, "轮次失效同步清除");
+                GC.KeepAlive(turn);
+            }
         }
     }
 }

@@ -57,7 +57,7 @@ namespace IMHelper.Moments
             if (IsDisposed || stop.IsCancellationRequested) return;
             if (args.Reason == SessionSwitchReason.SessionLock || args.Reason == SessionSwitchReason.RemoteDisconnect)
             {
-                locked = true; Cancel(); Visible = false;
+                locked = true; Cancel(); ClearDraft(); Visible = false;
                 if (tray != null) tray.Visible = false;
             }
             if (args.Reason == SessionSwitchReason.SessionUnlock) { locked = false; Visible = true; }
@@ -69,7 +69,7 @@ namespace IMHelper.Moments
         {
             if (disposing)
             {
-                Cancel(); timer.Dispose();
+                Cancel(); RevokeSuggestion(); timer.Dispose();
                 if (!synthetic) SystemEvents.SessionSwitch -= Switch;
                 if (tray != null) tray.Dispose();
                 if (vault != null) vault.Dispose();
@@ -90,13 +90,14 @@ namespace IMHelper.Moments
         bool Save(bool render = true, bool preserveEdits = false)
         {
             if (!Active) return false;
+            if (!preserveEdits || !book.Rules.Enabled || current == null || !book.Posts.Contains(current)) ClearDraft();
             try
             {
                 if (!synthetic) vault.Write(book);
             }
             catch (Exception)
             {
-                failed = true; Cancel(); timer.Stop(); tabs.Visible = false;
+                failed = true; Cancel(); ClearDraft(); timer.Stop(); tabs.Visible = false;
                 state.Text = "加密保存失败，已暂停。更改可能未落盘，请检查存储后重新打开。";
                 return false;
             }

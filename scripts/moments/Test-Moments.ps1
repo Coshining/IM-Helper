@@ -20,10 +20,11 @@ try {
     $refs = @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object {
         '/r:' + (Join-Path $framework "WPF/$_.dll")
     }
-    $files = @(Get-ChildItem -LiteralPath (Join-Path $root 'observer/Moments'),$PSScriptRoot -Recurse -File -Filter '*.cs' | ForEach-Object FullName)
-    $files += @('App/DesktopGate','Windows/Desktop','Windows/Weixin','Observation/WindowLifetime','Audit') | ForEach-Object { Join-Path $root "observer/$_.cs" }
+    $modules = @('Moments','Replies') | ForEach-Object { Join-Path $root "observer/$_" }
+    $files = @(Get-ChildItem -LiteralPath ($modules + @($PSScriptRoot)) -Recurse -File -Filter '*.cs' | ForEach-Object FullName)
+    $files += @('App/DesktopGate','App/Ports','App/ConsoleWindow','Timeline','Windows/Desktop','Windows/Weixin','Observation/WindowLifetime','Audit') | ForEach-Object { Join-Path $root "observer/$_.cs" }
     $exe = Join-Path $bin 'Checks.exe'
-    & "$framework/csc.exe" /nologo /langversion:5 /codepage:65001 /warnaserror /platform:x64 /r:System.Security.dll /r:System.Runtime.Serialization.dll "/out:$exe" @refs @files
+    & "$framework/csc.exe" /nologo /define:IMHELPER_APP /langversion:5 /codepage:65001 /warnaserror /platform:x64 /r:System.Net.Http.dll /r:System.Security.dll /r:System.Runtime.Serialization.dll "/out:$exe" @refs @files
     if ($LASTEXITCODE) { throw 'Build failed' }
     $result = & $exe (Join-Path $bin ([Guid]::NewGuid().ToString('N')))
     if ($LASTEXITCODE) { throw ($result -join "`n") }
@@ -33,7 +34,9 @@ try {
             'System.IO.Compression.FileSystem','System.Xml.Linq','System.Net.Http') | ForEach-Object { "/r:$_.dll" }
         $sources = @(Get-ChildItem -LiteralPath (Join-Path $root 'observer') -Filter '*.cs' -Recurse -File | ForEach-Object FullName)
         $hostExe = Join-Path $bin 'HostBuild.exe'
-        & "$framework/csc.exe" /nologo /define:IMHELPER_APP /langversion:5 /codepage:65001 /target:winexe /platform:x64 /warnaserror "/out:$hostExe" @refs @sources
+        $response = Join-Path $bin 'host.rsp'
+        [IO.File]::WriteAllLines($response, [string[]]@($sources | ForEach-Object { '"' + $_ + '"' }), [Text.Encoding]::UTF8)
+        & "$framework/csc.exe" /nologo /define:IMHELPER_APP /langversion:5 /codepage:65001 /target:winexe /platform:x64 /warnaserror "/out:$hostExe" @refs "@$response"
         if ($LASTEXITCODE) { throw 'Host build failed' }
         Write-State 'host built only'
     }

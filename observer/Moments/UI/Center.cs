@@ -61,6 +61,7 @@ namespace IMHelper.Moments
             page.Controls.Add(target);
             Row(page, verified, Command("用于本次建议", CreateDraft), Command("复制草稿", () => CopyBody(draft)),
                 Command("解除关联", ClearDraft));
+            page.Controls.Add(Caption("仅本次云端生成 · 需核对出机预览及费用 · 不自动发送"));
             page.Controls.Add(draft);
         }
 
@@ -83,14 +84,20 @@ namespace IMHelper.Moments
             if (candidates.Length > 0) comment.Text = candidates[++variant % candidates.Length];
         }
 
+        partial void RevokeSuggestion();
+        partial void RequestSuggestion();
+        partial void ValidateSuggestion();
+
         void ClearDraft()
         {
-            verified.Checked = false; draft.Clear(); draft.ReadOnly = true;
+            RevokeSuggestion();
+            verified.Checked = false; draft.Clear(); draft.ClearUndo(); draft.ReadOnly = true;
         }
 
         void CreateDraft()
         {
             if (current == null) return;
+            if (!synthetic) { RequestSuggestion(); return; }
             draft.Text = current.Draft(book, contact, group, verified.Checked, true);
             verified.Checked = false; draft.ReadOnly = draft.Text == "";
             if (draft.ReadOnly) state.Text = "请核实私聊对象，并选择已完整检查、未忽略的动态";
@@ -98,15 +105,17 @@ namespace IMHelper.Moments
 
         void CopyBody(TextBox body)
         {
+            if (body == draft) ValidateSuggestion();
             if (synthetic || current == null || !book.Posts.Contains(current) || body.ReadOnly || String.IsNullOrWhiteSpace(body.Text)) return;
             try { Clipboard.SetText(body.Text); state.Text = "已复制正文，未发送"; }
             catch (System.Runtime.InteropServices.ExternalException) { state.Text = "剪贴板忙，请重试"; }
         }
 
-        void SelectPost(Post post)
+        void SelectPost(Post post, bool preserve = false)
         {
             current = post;
-            ClearDraft(); detail.Clear(); comment.Clear(); comment.ReadOnly = true;
+            if (!preserve) ClearDraft();
+            detail.Clear(); comment.Clear(); comment.ClearUndo(); comment.ReadOnly = true;
             variant = 0; correct.SelectedIndex = 0;
             if (post == null) return;
             detail.Text = post.Author + "　" + post.Media + "　" + post.Published + "\r\n发现：" + post.First + " · " + post.Reason +
@@ -143,8 +152,7 @@ namespace IMHelper.Moments
         void RefreshViews(bool preserveEdits = false)
         {
             var before = current;
-            string edited = comment.Text, privateBody = draft.Text;
-            bool confirmed = verified.Checked;
+            string edited = comment.Text;
             Status(); rendering = true;
             var selected = reports.SelectedItem;
             reports.Items.Clear(); reports.Items.AddRange(book.Editions.ToArray());
@@ -157,11 +165,10 @@ namespace IMHelper.Moments
             if (current != null) list.SelectedItem = current;
             if (list.SelectedIndex < 0 && list.Items.Count > 0) list.SelectedIndex = 0;
             rendering = false;
-            SelectPost(list.SelectedItem as Post);
-            if (!preserveEdits || current == null || current != before || current.Ignored) return;
-            if (!comment.ReadOnly) comment.Text = edited;
-            if (privateBody != "" && current.Verified) { draft.ReadOnly = false; draft.Text = privateBody; }
-            verified.Checked = confirmed;
+            var selectedPost = list.SelectedItem as Post;
+            bool preserve = preserveEdits && selectedPost != null && selectedPost == before && !selectedPost.Ignored;
+            SelectPost(selectedPost, preserve);
+            if (preserve && !comment.ReadOnly) comment.Text = edited;
         }
     }
 
