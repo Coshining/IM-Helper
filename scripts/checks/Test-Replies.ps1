@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Desktop)
+param([switch]$Desktop, [switch]$ReplyCases)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -306,7 +306,7 @@ static class Checks
             Console.WriteLine("checks=" + count);
             return 0;
         } catch (Exception failure) {
-            Console.WriteLine("failed check=" + (count + 1) + " type=" + failure.GetType().Name);
+            Console.WriteLine("failed check=" + (count + 1) + " type=" + failure.GetType().Name + " code=" + failure.HResult);
             return 1;
         }
     }
@@ -320,15 +320,42 @@ try {
     $sources = @(Get-ChildItem (Join-Path $root 'observer/Replies') -Recurse -Filter '*.cs' -File | ForEach-Object FullName)
     if ($Desktop) {
         $sources += '/define:IMHELPER_APP'
-        $sources += @('App/Ports','App/DesktopGate','App/ConsoleWindow','Timeline','Audit') | ForEach-Object { Join-Path $root "observer/$_.cs" }
+        $sources += @('App/Ports','App/DesktopGate','App/ConsoleWindow','Timeline','Audit',
+            'Diagnostics/LogRetention','Diagnostics/RetentionPolicy') | ForEach-Object { Join-Path $root "observer/$_.cs" }
     }
     & "$framework/csc.exe" /nologo /langversion:5 /codepage:65001 /warnaserror /platform:x64 "/out:$exe" $runner @sources
     if ($LASTEXITCODE) { throw 'Replies compilation failed' }
-    Push-Location $root
+    Push-Location $bin
     try {
         & $exe
         if ($LASTEXITCODE) { throw 'Replies checks failed' }
     } finally { Pop-Location }
+    if ($ReplyCases) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = Join-Path $bin 'fixtures.zip'
+        & git --no-lazy-fetch -C $root archive --format=zip "--output=$archive" ac18c103370ef8d9cc4b9d33ecd45d436c22a86f -- observer skills
+        if ($LASTEXITCODE) { throw 'Missing offline fixture baseline' }
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $bin)
+        $archive = Join-Path $bin 'cases.zip'
+        & git --no-lazy-fetch -C $root archive --format=zip "--output=$archive" ec04c36 -- scripts/qa-context
+        if ($LASTEXITCODE) { throw 'Missing offline suite' }
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $bin)
+        $inputs = @(Get-ChildItem -LiteralPath (Join-Path $bin 'observer') -Recurse -Filter '*.cs' -File |
+            Where-Object { $_.FullName -notmatch '[\\/]Replies[\\/]Reply(Context|Result)\.cs$' } | ForEach-Object FullName)
+        $inputs += @('ReplyContext','ReplyResult') | ForEach-Object { Join-Path $root "observer/Replies/$_.cs" }
+        $inputs += Get-ChildItem -LiteralPath (Join-Path $bin 'scripts/qa-context') -Filter '*.cs' -File | ForEach-Object FullName
+        $rsp = Join-Path $bin 'cases.rsp'
+        [IO.File]::WriteAllLines($rsp, [string[]]@($inputs | ForEach-Object { '"' + $_ + '"' }), [Text.Encoding]::UTF8)
+        $refs = @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { "/r:$framework/WPF/$_.dll" }
+        $suite = Join-Path $bin 'Acceptance.exe'
+        & "$framework/csc.exe" /nologo /langversion:5 /codepage:65001 /warnaserror /platform:x64 /main:Acceptance.Suite `
+            /define:IMHELPER_APP /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Net.Http.dll "/out:$suite" @refs "@$rsp"
+        if ($LASTEXITCODE) { throw 'Offline suite compilation failed' }
+        Push-Location $bin
+        try { $results = @(& $suite) } finally { Pop-Location }
+        foreach ($row in $results) { if ($row -match '^([A-Z]\d+-[a-zA-Z0-9-]+) (PASS|FAIL|ERROR) ') { Write-Check "$($Matches[1]) $($Matches[2])" } }
+        if (@($results -match '^R\d+-\S+ PASS ').Count -ne 10) { throw 'ReplyCases failed' }
+    }
     Write-Check 'pass'
 } catch {
     Write-Check "fail line=$($_.InvocationInfo.ScriptLineNumber)"
