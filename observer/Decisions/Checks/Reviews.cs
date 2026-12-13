@@ -49,7 +49,9 @@ namespace IMHelper.Decisions.Checks
                 Expect(!engine.Enable(first, grant), "无法检测本人输入");
                 Expect(engine.Enable(first, time.Consent()), "显式托管");
                 Expect(engine.Read("one").ManagedUntilUtc == time.UtcNow.AddMinutes(30), "默认授权时长");
-                engine.Observe(second, time.Live("订金能退吧？"));
+                var request = time.Live("订金能退吧？");
+                request.Evidence = "虚构规则 v2 第三条"; request.SourceId = "rule2";
+                engine.Observe(second, request);
                 Preview old = engine.Present(second, Reply("我先核实"));
                 Expect(initial == 1 && engine.Read("one").ManagedUntilUtc == default(DateTime), "先暂停后通知");
                 var pending = engine.Inbox()[0];
@@ -68,6 +70,10 @@ namespace IMHelper.Decisions.Checks
             using (var engine = new DecisionEngine(directory, "review", time))
             {
                 Expect(engine.Inbox().Length == 1 && engine.Inbox()[0].Reminded && engine.Read("one").Preview == null, "恢复不补发");
+                var recovered = engine.Inbox()[0];
+                Expect(recovered.Question.Contains("订金") && recovered.Evidence == "虚构规则 v2 第三条" &&
+                    recovered.InitialRound == 2 && recovered.PreviousRound == 2 && recovered.Target.Round == 3 &&
+                    recovered.UpdatedUtc >= recovered.CreatedUtc && recovered.ApprovalScope.Contains("一次"), "重启保留原始决策和证据");
                 Expect(engine.Resolve(engine.Inbox()[0], Choice.Defer) && engine.Inbox().Length == 1, "暂不处理");
                 Expect(engine.Resolve(engine.Inbox()[0], Choice.RejectAndTakeOver) && engine.Inbox().Length == 0, "拒绝并接管");
                 foreach (Mention mention in Enum.GetValues(typeof(Mention)))
@@ -91,6 +97,12 @@ namespace IMHelper.Decisions.Checks
                 var changed = engine.Present(target, Reply("报价"));
                 Expect(!engine.Confirm(prior, Authority.Confirm) && !engine.Confirm(changed, Authority.Confirm), "编辑后重审");
                 Expect(engine.Present(target, Reply("验证码")) == null, "终稿硬阻断");
+                var cited = Key("cited", 1);
+                var question = time.Live("付款"); question.SourceId = "terms";
+                engine.Observe(cited, question);
+                var consent = engine.Present(cited, Reply());
+                Expect(engine.Confirm(consent, Authority.PersonalApproval) && engine.RevokeSource(cited.Chat, "terms") &&
+                    engine.Read(cited.Chat).Intent == Guid.Empty && engine.Present(cited, Reply()) == null, "撤销依据立即撤下批准");
             }
         }
     }

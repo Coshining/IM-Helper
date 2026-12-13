@@ -57,8 +57,11 @@ namespace IMHelper.App
         {
             if (list.SelectedIndex < 0 || scope.Stop.IsCancellationRequested) return;
             var item = items[list.SelectedIndex];
-            details.Text = String.Format("对象：{0}  {1}\r\n原句：{2}\r\n原因：{3}\r\n依据：{4}\r\n缺失：{5}\r\n建议：{6}\r\n可能承诺：{7}",
+            details.Text = String.Format("对象：{0}  {1}\r\n最新原句：{2}\r\n原因：{3}\r\n依据：{4}\r\n缺失：{5}\r\n建议：{6}\r\n可能承诺：{7}",
                 item.Target.Chat, item.Target.Speaker, item.Trigger, item.Reason, item.Evidence, item.Missing, item.Suggested, item.Commitment);
+            details.Text += String.Format("\r\n需决定：{0}\r\n首次原句：{1}\r\n创建：{2:g}  更新：{3:g}\r\n首次轮次：{4}  上轮：{5}  当前轮：{6}\r\n批准范围：{7}",
+                item.Question, item.InitialTrigger, item.CreatedUtc.ToLocalTime(), item.UpdatedUtc.ToLocalTime(),
+                item.InitialRound, item.PreviousRound == 0 ? "无" : item.PreviousRound.ToString(), item.Target.Round, item.ApprovalScope);
         }
 
         private void Decide(Choice choice)

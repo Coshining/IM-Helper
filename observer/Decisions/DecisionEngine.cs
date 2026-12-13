@@ -165,17 +165,48 @@ namespace IMHelper.Decisions
             Pending item = items.Find(entry => entry.Matter == turn.Matter);
             if (item == null)
             {
-                item = new Pending { Id = Guid.NewGuid(), CreatedUtc = now, Matter = turn.Matter };
+                item = new Pending { Id = Guid.NewGuid(), CreatedUtc = now, Matter = turn.Matter,
+                    InitialRound = session.Target.Round, SourceId = turn.SourceId, InitialTrigger = turn.WholeRound,
+                    Question = Question(turn, reason), Reason = reason };
                 items.Add(item);
                 notices.Add(new Notice(item.Id, false));
             }
-            item.Target = session.Target; item.Revision++;
+            if (item.Target != null && item.Target.Round != session.Target.Round) item.PreviousRound = item.Target.Round;
+            item.Target = session.Target; item.Revision++; item.UpdatedUtc = now;
             item.Trigger = String.Join("\n", new[] { turn.WholeRound, turn.Quotes, turn.Unresolved }
                 .Where(value => !String.IsNullOrEmpty(value)));
-            item.Reason = reason; item.Evidence = turn.Evidence; item.Missing = turn.Missing;
+            if (!String.IsNullOrWhiteSpace(turn.Evidence)) item.Evidence = turn.Evidence;
+            if (String.IsNullOrWhiteSpace(item.Evidence)) item.Evidence = "第 " + item.InitialRound + " 轮原句：" +
+                item.InitialTrigger + "（未提供可核实的外部条款）";
+            item.Missing = turn.Missing ?? "请核实适用依据和本人意愿";
             item.Suggested = session.Final == null ? null : session.Final.Body;
             item.Commitment = session.Final == null ? null : session.Final.Commitment;
             dirty = true;
+        }
+
+        private static string Question(Incoming turn, string reason)
+        {
+            string text = turn.WholeRound + turn.Unresolved + turn.Quotes;
+            if (text.Contains("留位") || text.Contains("名额") || text.Contains("订金")) return "是否留位、订金能否退还？";
+            if (text.Contains("折") || text.Contains("报价")) return "是否接受相关价格或折扣？";
+            return "请决定是否回复及如何处理：" + reason;
+        }
+
+        public bool RevokeSource(string chat, string sourceId)
+        {
+            return Run(() =>
+            {
+                Session session;
+                if (!sessions.TryGetValue(chat, out session) || String.IsNullOrWhiteSpace(sourceId)) return false;
+                if ((session.Turn == null || session.Turn.SourceId != sourceId) &&
+                    !session.Record.Items.Any(item => item.SourceId == sourceId)) return false;
+                session.Invalidate("原来源已撤销，请重新核对", true);
+                session.Turn = null;
+                session.Record.Items.Clear();
+                session.Record.ClosedRound = session.Target.Round;
+                dirty = true;
+                return true;
+            });
         }
 
         public bool Resolve(Pending item, Choice choice)

@@ -20,7 +20,7 @@ namespace IMHelper.Decisions
         public Origin Origin;
         public Mention Mention;
         public DateTime ReceivedUtc;
-        public string WholeRound, Quotes, Unresolved, Matter, Evidence, Missing;
+        public string WholeRound, Quotes, Unresolved, Matter, Evidence, Missing, SourceId;
         public bool PublicGroupSourcesOnly, AlreadyAnswered;
         public Topic Topic;
         public Gap Gaps;

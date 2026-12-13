@@ -73,7 +73,7 @@ namespace IMHelper.Decisions
                     cursor.History.RemoveAll(op => op != interrupted && now - op.FinishedUtc >= TimeSpan.FromDays(30));
                     foreach (var item in cursor.Items.Where(item => now - item.CreatedUtc >= TimeSpan.FromDays(30)))
                     {
-                        item.Trigger = item.Evidence = item.Suggested = item.Commitment = item.Missing = null;
+                        item.InitialTrigger = item.Trigger = item.Evidence = item.Suggested = item.Commitment = item.Missing = null;
                     }
                 }
                 Save();

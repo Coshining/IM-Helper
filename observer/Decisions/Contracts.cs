@@ -114,6 +114,13 @@ namespace IMHelper.Decisions
         public string Suggested { get; internal set; }
         public string Commitment { get; internal set; }
         public DateTime CreatedUtc { get; internal set; }
+        public DateTime UpdatedUtc { get; internal set; }
+        public long InitialRound { get; internal set; }
+        public long PreviousRound { get; internal set; }
+        public string Question { get; internal set; }
+        public string SourceId { get; internal set; }
+        public string InitialTrigger { get; internal set; }
+        public string ApprovalScope { get { return "仅限当前对象、本轮和预览终稿一次；新消息或预览满 10 分钟即失效"; } }
         public bool Reminded { get; internal set; }
         public long Revision { get; internal set; }
         internal Pending Copy() { return (Pending)MemberwiseClone(); }
