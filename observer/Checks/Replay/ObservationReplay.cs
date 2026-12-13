@@ -17,6 +17,7 @@ internal sealed class WindowLifetime : IDisposable
 
 internal static class ObservationReplay
 {
+    internal static Action OnResolve = delegate { };
     private static readonly FieldInfo Pending = typeof(Watch).GetField("pending", BindingFlags.Instance | BindingFlags.NonPublic);
     private static void Require(bool condition, string label)
     {
@@ -76,7 +77,18 @@ internal static class ObservationReplay
             Finish(watch, surface);
             var old = watch.Preview;
             int generation = watch.Generation;
-            Require(watch.Revalidate(generation, old) && surface.Reads == 3, "action.freshCapture");
+            int resolutions = 0;
+            OnResolve = delegate { if (++resolutions == 2) surface.Frame = 2; };
+            bool accepted = watch.Revalidate(generation, old);
+            OnResolve = delegate { };
+            Require(resolutions == 2 && !accepted && watch.Preview == null, "action.finalDispatchChange");
+            surface.Frame = 1;
+            Tick(watch, surface);
+            Finish(watch, surface);
+            old = watch.Preview;
+            generation = watch.Generation;
+            int reads = surface.Reads;
+            Require(watch.Revalidate(generation, old) && surface.Reads - reads == 2, "action.freshCapture");
             Require(!watch.Revalidate(generation + 1, old), "action.staleGeneration");
             surface.Frame = 2;
             Tick(watch, surface);

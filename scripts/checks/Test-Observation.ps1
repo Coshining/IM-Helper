@@ -51,7 +51,10 @@ try {
     [IO.File]::WriteAllText("$out/Watch.cs",(Source 'observer/Watch.cs').Replace('DateTime.UtcNow','ReplayClock.UtcNow'))
     $files = @($common | Where-Object { (Split-Path -Leaf $_) -ne 'WindowLifetime.cs' })
     $files += @("$out/Host.cs","$out/Watch.cs","$out/Safe.cs",(Join-Path $root 'observer/Checks/Replay/ObservationReplay.cs'))
-    $files += @(Get-ChildItem "$out/scripts/qa" -Filter '*.cs' | ForEach-Object FullName)
+    $fixture = [IO.File]::ReadAllText("$out/scripts/qa/ReplayDesktop.cs")
+    $fixture = $fixture.Replace('return Desktop.Layers.Select', 'ObservationReplay.OnResolve(); return Desktop.Layers.Select')
+    [IO.File]::WriteAllText("$out/SimulatedDesktop.cs", $fixture)
+    $files += @("$out/SimulatedDesktop.cs","$out/scripts/qa/ReadOnlyChecks.cs","$out/scripts/qa/WindowChecks.cs")
     $exe = Join-Path $out 'Replay.exe'
     Build $files @('/define:OBSERVATION_REPLAY','/target:exe','/main:ReadOnlyChecks',"/out:$exe")
     $results = @(& $exe)

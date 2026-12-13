@@ -76,12 +76,8 @@ internal sealed class Watch : IDisposable
         try
         {
             var source = new Weixin(Target);
-            if (StillBound(source, expectedGeneration, expected))
-            using (var fresh = Desktop.Capture(Target, sampledArea))
-            {
-                if (fresh != null && last != null && Recognizer.Encode(fresh).SequenceEqual(last) &&
-                    StillBound(source, expectedGeneration, expected)) return true;
-            }
+            if (CheckFrame(source, expectedGeneration, expected) &&
+                CheckFrame(source, expectedGeneration, expected)) return true;
         }
         catch (System.ComponentModel.Win32Exception) { }
         catch (InvalidOperationException) { }
@@ -90,11 +86,22 @@ internal sealed class Watch : IDisposable
         return false;
     }
 
-    private bool StillBound(Weixin source, int expectedGeneration, Snapshot expected)
+    private bool CheckFrame(Weixin source, int expectedGeneration, Snapshot expected)
     {
-        return Desktop.GetForegroundWindow() == Target.Handle && CanReuse(source.Resolve()) &&
-            Desktop.GetDpiForWindow(Target.Handle) == sampledDpi && Desktop.Clear(Target, sampledArea) &&
-            Desktop.GetForegroundWindow() == Target.Handle && panel.Visible && pending == null &&
+        if (Desktop.GetForegroundWindow() != Target.Handle || !CanReuse(source.Resolve()) ||
+            !StillBound(expectedGeneration, expected)) return false;
+        using (var fresh = Desktop.Capture(Target, sampledArea))
+        {
+            return fresh != null && last != null && Recognizer.Encode(fresh).SequenceEqual(last) &&
+                StillBound(expectedGeneration, expected);
+        }
+    }
+
+    private bool StillBound(int expectedGeneration, Snapshot expected)
+    {
+        return ValidSession && Desktop.GetDpiForWindow(Target.Handle) == sampledDpi &&
+            Desktop.Clear(Target, sampledArea) && Desktop.GetForegroundWindow() == Target.Handle &&
+            panel.Visible && pending == null &&
             ReferenceEquals(Preview, expected) && Generation == expectedGeneration;
     }
 
