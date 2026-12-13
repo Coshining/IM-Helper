@@ -43,8 +43,9 @@ try {
         Report "blob=$actual $name"
     }
     $files = @('Moments/Feed','Moments/Archive','Moments/Daily','Moments/FollowUp',
-        'Moments/Window/Cell','Moments/Window/Poll','App/DesktopGate') | ForEach-Object { Join-Path $run "observer/$_.cs" }
-    foreach ($file in @('Suite.cs','Increment.cs')) {
+        'Moments/Window/Cell','Moments/Window/Poll','App/DesktopGate','App/Ports','Timeline',
+        'Moments/PrivateSuggestion') | ForEach-Object { Join-Path $run "observer/$_.cs" }
+    foreach ($file in @('Suite.cs','Increment.cs','Handoff.cs','Suggestion.cs')) {
         $source = Join-Path $PSScriptRoot $file
         $files += $source
         Report "suite=$file sha256=$((Get-FileHash -LiteralPath $source).Hash)"
@@ -54,7 +55,7 @@ try {
     $compiler = Join-Path $framework 'csc.exe'
     $dll = Join-Path $run 'Replay.dll'
     $refs = @('System','System.Core','System.Xml','System.Runtime.Serialization') | ForEach-Object { "/r:$framework\$_.dll" }
-    & $compiler /noconfig /nologo /langversion:5 /codepage:65001 /warnaserror /target:library "/out:$dll" @refs @files |
+    & $compiler /noconfig /nologo /define:IMHELPER_APP /langversion:5 /codepage:65001 /warnaserror /target:library "/out:$dll" @refs @files |
         ForEach-Object { Report $_ }
     if ($LASTEXITCODE) { throw 'Compile failed' }
     $assembly = [Reflection.Assembly]::LoadFile($dll)

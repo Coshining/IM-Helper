@@ -52,6 +52,8 @@ public static partial class Replay
         Scenario("T16.increment", Increment);
         Scenario("T16.gap", Gap);
         Scenario("T16.repeat", Repeat);
+        Scenario("T17.gate", Handoff);
+        Scenario("T17.suggestion", Suggestion);
         return Results.ToArray();
     }
 
