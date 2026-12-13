@@ -13,6 +13,7 @@ namespace IMHelper.Learning
         public CleanupStep Step;
         public string Resource, Result, Receipt, Updated;
         public CleanupStatus Status;
+        public Guid Readback;
 
         internal bool Closed { get { return Status == CleanupStatus.Confirmed || Status == CleanupStatus.Verified; } }
         internal bool Operational { get { return Step == CleanupStep.StopService || Step == CleanupStep.EndJob; } }
@@ -34,7 +35,7 @@ namespace IMHelper.Learning
 
         internal void Sync(Record state)
         {
-            Workflow.Require(state.Revoked && state.Version == Version, "清理版本不一致，请重新读取。");
+            Workflow.Require(state.Version == Version, "清理版本不一致，请重新读取。");
             bool jobUnknown = state.Pending == "授权创建训练";
             bool serviceUnknown = state.Pending == "授权部署";
             Add(CleanupStep.EndJob, state.TaskId, jobUnknown, state.CancelRequested);
@@ -45,9 +46,13 @@ namespace IMHelper.Learning
             Add(CleanupStep.TrainingFile, state.Training, state.Pending == "授权上传训练");
             Add(CleanupStep.ValidationFile, state.Validation, state.Pending == "授权上传验证");
             if (state.Deployment != null && state.DeploymentState == "STOPPED")
+            {
+                Find(CleanupStep.StopService).Readback = state.ServiceReadback;
                 Find(CleanupStep.StopService).Mark(CleanupStatus.Confirmed, "云端已停止，不代表部署已删除");
+            }
             if (state.TaskId != null && JobEnded(state.Remote))
             {
+                Find(CleanupStep.EndJob).Readback = state.TaskReadback;
                 Find(CleanupStep.EndJob).Mark(CleanupStatus.Confirmed, "云端训练已结束：" + state.Remote);
                 var output = Find(CleanupStep.Model);
                 if (output != null && output.Resource == null && state.Model == null && state.Remote != "SUCCEEDED" && state.Remote != "SUCCEED")

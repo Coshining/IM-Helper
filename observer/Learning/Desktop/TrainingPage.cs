@@ -16,6 +16,8 @@ namespace IMHelper.Learning
         readonly CancellationTokenSource lifetime;
         readonly Func<Journal> open;
         readonly Action invalidate;
+        readonly LearningAccess.Session session;
+        readonly Func<bool> allowed;
         readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill };
         readonly Label status = new Label { Dock = DockStyle.Bottom, Height = 52, Padding = new Padding(6), ForeColor = Color.DarkSlateGray };
         readonly TextBox self = Box(), aliases = Box(), mapping = Box(), start = Box(), end = Box();
@@ -28,8 +30,10 @@ namespace IMHelper.Learning
         Journal store;
         Workflow flow;
 
-        internal TrainingPage(string account, string contact, bool demo, CancellationToken stop, Func<Journal> open, Action invalidate)
+        internal TrainingPage(string account, string contact, bool demo, CancellationToken stop, Func<Journal> open, Action invalidate,
+            LearningAccess.Session session = null, Func<bool> allowed = null)
         {
+            this.session = session; this.allowed = allowed;
             this.account = account; this.contact = contact; this.demo = demo; this.open = open; this.invalidate = invalidate;
             lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
             Controls.Add(tabs); Controls.Add(status);
@@ -84,7 +88,7 @@ namespace IMHelper.Learning
             {
                 using (var pick = new OpenFileDialog { Filter = "历史消息|*.csv;*.jsonl", RestoreDirectory = true })
                 {
-                    if (pick.ShowDialog(this) != DialogResult.OK || lifetime.IsCancellationRequested) return;
+                    if (pick.ShowDialog(this) != DialogResult.OK || !AccessibleNow()) return;
                     if (new FileInfo(pick.FileName).Length > 16777216) throw new InvalidOperationException("每批最多 16 MB。");
                     json = String.Equals(Path.GetExtension(pick.FileName), ".jsonl", StringComparison.OrdinalIgnoreCase);
                     input = new UTF8Encoding(false, true).GetString(File.ReadAllBytes(pick.FileName)).TrimStart('\uFEFF');
@@ -92,6 +96,7 @@ namespace IMHelper.Learning
             }
             source = (json ? "JSONL " : "CSV ") + Privacy.Hash(input) + " " + rules.Start.ToString("o") + " / " + rules.End.ToString("o");
             var report = HistoryImport.Preview(new StringReader(input), json, rules);
+            if (!AccessibleNow()) return;
             first.Lines = report.First.Concat(report.Issues).ToArray();
             grid.DataSource = report.Examples;
             foreach (DataGridViewColumn column in grid.Columns)
@@ -136,7 +141,17 @@ namespace IMHelper.Learning
         bool Ask(string text)
         {
             return MessageBox.Show(this, text, "本人确认 · " + account + " / " + contact, MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes && !lifetime.IsCancellationRequested;
+                MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes && AccessibleNow();
+        }
+
+        bool AccessibleNow()
+        {
+            return !IsDisposed && !lifetime.IsCancellationRequested && (allowed == null || allowed());
+        }
+
+        void Track(Action action)
+        {
+            if (session == null) action(); else session.Run(action);
         }
 
         FlowLayoutPanel Page(string title)
@@ -173,8 +188,8 @@ namespace IMHelper.Learning
         {
             var button = new Button { AutoSize = true, Text = name, Padding = new Padding(4, 2, 4, 2) };
             button.Click += delegate {
-                if (lifetime.IsCancellationRequested) return;
-                try { action(); }
+                if (!AccessibleNow()) return;
+                try { Track(action); }
                 catch (Exception error) { Failure(error); }
             };
             return button;
@@ -190,6 +205,7 @@ namespace IMHelper.Learning
         protected override void Dispose(bool disposing)
         {
             if (disposing && lifetime != null && !lifetime.IsCancellationRequested) lifetime.Cancel();
+            if (disposing && session != null) session.Dispose();
             base.Dispose(disposing);
         }
     }

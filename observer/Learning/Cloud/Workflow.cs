@@ -89,6 +89,7 @@ namespace IMHelper.Learning
                 Require(result.deployed_model == id && result.model_name == State.Model, "部署与版本不匹配。");
                 State.Deployment = id;
                 State.DeploymentState = result.status;
+                State.ServiceReadback = Guid.NewGuid();
                 if (result.status == "STOPPED") State.Started = 0;
                 if (!State.Ready && State.Active == Fine) { State.Active = State.Prior ?? Base; State.Prior = null; }
                 Complete(result.status == "STOPPED" ? "已停止部署" : State.StopRequested ? "停止待确认" : result.status == "RUNNING" ? "运行中" : "部署状态待核实");
@@ -103,6 +104,7 @@ namespace IMHelper.Learning
                 "补录任务号对应的文件与本批不一致。");
             State.TaskId = job;
             State.Remote = current.status;
+            State.TaskReadback = Guid.NewGuid();
             State.Tokens = current.usage ?? State.Tokens;
             switch (current.status)
             {

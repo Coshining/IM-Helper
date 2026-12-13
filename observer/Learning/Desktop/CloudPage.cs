@@ -78,15 +78,15 @@ namespace IMHelper.Learning
                 if (!Ask(Receiver + "\n" + preview)) return;
                 tabs.Enabled = false; status.Text = "请求中，云端状态以查询为准。";
                 using (var api = new Bailian(key.Text.Trim(), lifetime.Token))
-                    await Task.Run(() => operation(api), lifetime.Token);
-                if (IsDisposed || lifetime.IsCancellationRequested) return;
+                    await Task.Run(() => Track(() => operation(api)), lifetime.Token);
+                if (!AccessibleNow()) return;
                 Display();
                 if (completed != null) completed();
             }
             catch (Exception error)
             {
-                if (IsDisposed || lifetime.IsCancellationRequested) return;
-                try { if (store != null) { store.Refresh(); Display(); } }
+                if (!AccessibleNow()) return;
+                try { if (store != null) Track(() => { store.Refresh(); Display(); }); }
                 catch { flow = null; store = null; }
                 Failure(error);
             }
@@ -110,6 +110,7 @@ namespace IMHelper.Learning
 
         void Display()
         {
+            if (!AccessibleNow()) return;
             var state = Current();
             string result;
             bool passed = flow.Passed(out result);

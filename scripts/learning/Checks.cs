@@ -23,6 +23,7 @@ namespace IMHelper.Learning
                 Data();
                 Protocol();
                 Lifecycle(args[0]);
+                PrivacyChecks(args[0]);
                 CleanupChecks(args[0]);
                 return 0;
             }

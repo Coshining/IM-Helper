@@ -23,7 +23,7 @@ namespace IMHelper.Learning
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.RequestUri.Host != "dashscope.aliyuncs.com" || request.Headers.Authorization.Parameter != "mock") throw new Exception();
-            string body = request.Content == null ? "" : await request.Content.ReadAsStringAsync();
+            string body = request.Content == null ? "" : await request.Content.ReadAsStringAsync().ConfigureAwait(false);
             if (body.Contains(Forbidden)) throw new Exception();
             string result;
             switch (request.Method + " " + request.RequestUri.AbsolutePath)

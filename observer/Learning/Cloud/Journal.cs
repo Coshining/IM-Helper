@@ -22,6 +22,7 @@ namespace IMHelper.Learning
         public List<string> Events = new List<string>();
         public CleanupBatch Cleanup;
         public Ownership Owner;
+        public Guid TaskReadback, ServiceReadback;
         public List<CleanupBatch> Archives = new List<CleanupBatch>();
 
         internal void EnsureCleanup()
@@ -61,6 +62,7 @@ namespace IMHelper.Learning
         readonly string correlation = Guid.NewGuid().ToString("N");
         internal Record State { get; private set; }
         internal LearningScope Scope { get; private set; }
+        internal System.Threading.CancellationToken Stop { get; set; }
         internal bool Exists { get { return File.Exists(path); } }
 
         internal Journal(string root, string logs, LearningScope scope)
@@ -87,13 +89,16 @@ namespace IMHelper.Learning
 
         Record Read()
         {
-            if (!File.Exists(path)) return new Record();
-            var raw = ProtectedData.Unprotect(File.ReadAllBytes(path), entropy, DataProtectionScope.CurrentUser);
+            byte[] encrypted;
+            try { encrypted = File.ReadAllBytes(path); }
+            catch (FileNotFoundException) { return new Record(); }
+            catch (DirectoryNotFoundException) { return new Record(); }
+            var raw = ProtectedData.Unprotect(encrypted, entropy, DataProtectionScope.CurrentUser);
             using (var buffer = new MemoryStream(raw))
                 return (Record)new DataContractJsonSerializer(typeof(Record)).ReadObject(buffer);
         }
 
-        internal void Refresh() { State = Read(); State.EnsureCleanup(); }
+        internal void Refresh() { Stop.ThrowIfCancellationRequested(); State = Read(); State.EnsureCleanup(); }
 
         internal void Archive()
         {
@@ -118,11 +123,13 @@ namespace IMHelper.Learning
 
         internal void Commit(string action)
         {
+                Stop.ThrowIfCancellationRequested();
                 Directory.CreateDirectory(audit);
                 Workflow.Require(State.Revision == Read().Revision, "另一个窗口已更改任务，请重新读取。");
                 State.Revision = Guid.NewGuid().ToString("N");
                 State.Events.Add(DateTimeOffset.Now.ToString("o") + " " + actor + " 私聊规则v1 " + action + " " + State.Version);
                 byte[] data = ProtectedData.Protect(Bailian.Json(State), entropy, DataProtectionScope.CurrentUser);
+                Stop.ThrowIfCancellationRequested();
                 var tmp = path + ".tmp";
                 using (var output = File.Create(tmp)) { output.Write(data, 0, data.Length); output.Flush(true); }
                 Replace(tmp);
