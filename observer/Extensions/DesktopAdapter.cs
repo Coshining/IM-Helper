@@ -11,6 +11,9 @@ namespace IMHelper.App
 {
     internal sealed partial class DesktopModules
     {
+        private readonly IMHelper.Extensions.PluginGrants pluginGrants = new IMHelper.Extensions.PluginGrants(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IM-Helper", "PluginReviews"));
+
         partial void RegisterPlugins()
         {
             Pages.Add("IM 插件", scope => new IMHelper.Extensions.PluginPanel(scope));

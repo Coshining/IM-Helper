@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('Build','Test','Seal','Certify','Inspect','Preview','Generate','Desktop')]
+    [ValidateSet('Build','Test','Seal','Certify','Inspect','Preview','Generate','Desktop','Privacy')]
     [string]$Action = 'Test',
     [string]$Package = 'sdk/template',
     [ValidateSet('A','B')][string]$Layout = 'A'
@@ -30,7 +30,13 @@ function Sources([string[]]$Folders) {
 Push-Location $root
 try {
     Record 'start'
-    if ($Action -eq 'Desktop') {
+    if ($Action -eq 'Privacy') {
+        $interfaces = @('DesktopRegistration','PrivacyTarget','PrivacyRegistry','IPrivacyCleaner') | ForEach-Object { "observer/Privacy/$_.cs" }
+        $sources = $interfaces + @('observer/Privacy/Bindings/Plugins.cs','observer/Extensions/Runtime/PluginGrants.cs','sdk/checks/Privacy.cs')
+        Compile 'Privacy.exe' (Sources $sources) @('/target:exe','/define:IMHELPER_APP,SDK_PRIVACY')
+        & "$bin/Privacy.exe"
+        if ($LASTEXITCODE) { throw 'Synthetic privacy checks failed' }
+    } elseif ($Action -eq 'Desktop') {
         Compile 'Integration.exe' (Sources observer) @('/target:winexe','/define:IMHELPER_APP')
     } else {
         & "$PSScriptRoot/Bindings.ps1" -Generate:($Action -eq 'Generate')
