@@ -9,6 +9,12 @@ namespace IMHelper.App
 {
     internal sealed partial class DesktopAdapter
     {
+        private bool FinalEvidence(DesktopTurn turn, string body)
+        {
+            var evidence = modules.Replies as IManagedReplyEvidence;
+            return evidence != null && evidence.RecheckManaged(turn, body);
+        }
+
         private bool Authorized(DesktopTurn turn, WriteContext data, string body = null)
         {
             var consent = modules.Replies as IManagedReplyConsent;

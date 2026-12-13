@@ -150,8 +150,8 @@ namespace IMHelper.App
             if (submitting || !Live(turn)) return "已中止，请重新核验";
             var state = engine.Read(scope.Contact);
             if (state.Intent == Guid.Empty || !state.Target.Matches(context.Target)) return "旧操作已失效";
-            var driver = scope.Synthetic ? null : modules.WriteDriver;
-            if (!scope.Synthetic && driver == null) return "未启用写入驱动";
+            var driver = scope.Synthetic ? null : modules.WriteDriver as IGuardedWriteDriver;
+            if (!scope.Synthetic && driver == null) { Invalidate(turn); return "驱动未支持最终复验，已中止"; }
             CancellationToken stop = active.Token;
             submitting = true;
             try
@@ -169,6 +169,13 @@ namespace IMHelper.App
                 using (var lease = modules.Gate.TryEnter(priority, stop, managed))
                 {
                     if (lease == null || !lease.Valid || !Live(turn)) return "等待安全桌面";
+                    var guard = new WriteGuard(turn, state, lease, stop, clock, () =>
+                        current == turn && !revoked && recheck != null && recheck() && modules.OwnsPosition(turn) &&
+                        modules.WriteDriver == driver && (!managed || FinalEvidence(turn, state.Preview.Body)));
+                    using (guard)
+                    using (var binding = driver.BindGuard(turn, state.Intent, guard.Check))
+                    {
+                    if (binding == null || !guard.Check()) { Invalidate(turn); return "写入许可已撤销"; }
                     if (managed && !Authorized(turn, context, state.Preview.Body)) { HandOff(turn, "授权已撤销"); return "授权已撤销"; }
                     var checkedState = engine.Read(state.Target.Chat);
                     if (checkedState == null || checkedState.Intent != state.Intent || !lease.Valid ||
@@ -176,7 +183,7 @@ namespace IMHelper.App
                         checkedState.Status != (managed ? Stage.Countdown : Stage.Confirmed)) return "意图已失效";
                     var connector = driver.Prepare(turn, state.Intent, state.Preview, stop);
                     var fresh = Inspect(turn);
-                    if (!lease.Valid || !Live(turn) || Validate(turn, fresh) != null || fresh.HostCheck == null ||
+                    if (!guard.Check() || !Live(turn) || Validate(turn, fresh) != null || fresh.HostCheck == null ||
                         connector == null || driver != modules.WriteDriver)
                     {
                         Invalidate(turn);
@@ -184,7 +191,7 @@ namespace IMHelper.App
                     }
                     var operation = engine.TryBegin(state.Target, state.Intent, fresh.HostCheck, connector);
                     if (operation == null) { Invalidate(turn); return "复验未通过，禁止提交"; }
-                    if (!lease.Valid || !Live(turn) || (managed && !Authorized(turn, context, state.Preview.Body))) return "目标变化，需本人核查，禁止重试";
+                    if (!guard.Check() || !Live(turn) || (managed && !Authorized(turn, context, state.Preview.Body))) return "目标变化，需本人核查，禁止重试";
                     using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop))
                     {
                         var limit = Task.Delay(TimeSpan.FromSeconds(10), timeout.Token);
@@ -199,6 +206,7 @@ namespace IMHelper.App
                         if (stop.IsCancellationRequested || turn != current || echo == null || !engine.ObserveEcho(echo))
                             return "未核实回显，禁止重试";
                         return echo.Kind == EchoKind.FailureMarker ? "明确失败，请核查" : "界面已回显，不代表送达";
+                    }
                     }
                 }
             }

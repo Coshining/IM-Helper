@@ -35,6 +35,11 @@ namespace IMHelper.App
         void Cancel(Guid intent);
     }
 
+    internal interface IGuardedWriteDriver : IWriteDriver
+    {
+        IDisposable BindGuard(DesktopTurn turn, Guid intent, Func<bool> check);
+    }
+
     internal interface IDecisionFeed
     {
         void Incoming(DesktopTurn turn, Func<bool> recheck, Action<string> status);

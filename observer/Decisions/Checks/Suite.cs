@@ -21,6 +21,7 @@ namespace IMHelper.Decisions.Checks
             Submissions(directory);
             DesktopCases(directory);
             ManagedCases(directory);
+            FinalChecks(directory);
 #if DECISION_PRIVACY_CHECKS
             PrivacyCases(directory);
 #endif
