@@ -1,5 +1,8 @@
 #requires -Version 5.1
-param([ValidateSet('ac18c10','12e2eb4')][string]$Product = '12e2eb4')
+param(
+    [ValidateSet('ac18c10','12e2eb4')][string]$Product = '12e2eb4',
+    [ValidateSet('Original','Extended')][string]$Group = 'Original'
+)
 $ErrorActionPreference = 'Stop'
 $base = if ($Product -eq '12e2eb4') { '12e2eb4a12daadedc7bfa883c406d04df480b64a' } else { 'ac18c103370ef8d9cc4b9d33ecd45d436c22a86f' }
 $original = 'ec04c36416c48a8f0e937bf28ed1961688553ed7'
@@ -16,7 +19,7 @@ function Record([string]$state) {
     Add-Content -LiteralPath $log -Encoding UTF8 -Value $line
     Write-Output $line
 }
-Record "begin base=$base tests=$original PS=$($PSVersionTable.PSVersion) OS=$([Environment]::OSVersion.Version) CLR=$([Environment]::Version)"
+Record "begin base=$base tests=$original group=$Group PS=$($PSVersionTable.PSVersion) OS=$([Environment]::OSVersion.Version) CLR=$([Environment]::Version)"
 $null = New-Item -Path $work -ItemType Directory
 $priorTemp = $env:TEMP
 $priorTmp = $env:TMP
@@ -41,11 +44,18 @@ try {
     $inputs = @(Get-ChildItem -LiteralPath (Join-Path $work 'observer') -Recurse -File -Filter '*.cs')
     $tests = @(Get-ChildItem -LiteralPath (Join-Path $work 'scripts/qa-context') -File -Filter '*.cs')
     if ($tests.Count -ne 5) { throw 'Unexpected original suite' }
+    $entry = 'Acceptance.Suite'
+    if ($Group -eq 'Extended') {
+        $entry = 'Acceptance.Extended'
+        $extra = Get-Item -LiteralPath (Join-Path $PSScriptRoot 'CandidateCases.cs')
+        $tests += $extra
+        Record ('extension-sha256=' + (Get-FileHash -LiteralPath $extra.FullName -Algorithm SHA256).Hash)
+    }
     $rsp = Join-Path $work 'sources.rsp'
     $paths = ($inputs + $tests) | ForEach-Object { '"' + $_.FullName + '"' }
     [IO.File]::WriteAllLines($rsp,[string[]]$paths,[Text.Encoding]::UTF8)
     $out = Join-Path $work 'Acceptance.exe'
-    & "$framework/csc.exe" /nologo /target:exe /main:Acceptance.Suite /platform:x64 /codepage:65001 /langversion:5 `
+    & "$framework/csc.exe" /nologo /target:exe "/main:$entry" /platform:x64 /codepage:65001 /langversion:5 `
         /warnaserror /define:IMHELPER_APP "/out:$out" @refs "@$rsp"
     if ($LASTEXITCODE) { throw 'Compilation failed' }
     Record "built product=$($inputs.Count) independent=$($tests.Count)"
