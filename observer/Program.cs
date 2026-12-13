@@ -21,6 +21,9 @@ internal static class Program
                     Application.EnableVisualStyles();
                     using (var app = new DesktopHost(stop, new DesktopModules())) Application.Run(app);
                 }
+#if APP_CHECK
+                else if (args[0] == "AppCheck") DesktopCheck.Run(stop);
+#endif
                 else if (args[0] == "Discover") Weixin.Report();
                 else if (args[0] == "Test")
                 {

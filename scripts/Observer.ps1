@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('Start','Stop','Build','Test','Discover','Sample','LiveCheck','Status')][string]$Action = 'Start',
+    [ValidateSet('Start','Stop','Build','AppCheck','Test','Discover','Sample','LiveCheck','Status')][string]$Action = 'Start',
     [ValidateSet('App','Demo','Assistant','Weixin','PairCheck')][string]$Mode = 'App',
     [switch]$AllowVisibleChats,
     [ValidatePattern('^[0-9a-fA-F]{7,40}$')][string]$Revision
@@ -51,6 +51,10 @@ function Build-Observer {
         Write-State "fixed=$commit"
     } else { Write-State 'source=worktree' }
     $sources = @(Get-ChildItem -Path (Join-Path $tree 'observer') -Filter '*.cs' -Recurse -File | ForEach-Object FullName)
+    if ($Action -eq 'AppCheck') {
+        $sources += Join-Path $root 'scripts/app/DesktopCheck.cs'
+        $refs += '/define:APP_CHECK'
+    }
     $response = Join-Path $tree 'sources.rsp'
     if (!$Revision) { $response = Join-Path $bin 'sources.rsp' }
     [IO.File]::WriteAllLines($response, [string[]]@($sources | ForEach-Object { '"' + $_ + '"' }), [Text.Encoding]::UTF8)
