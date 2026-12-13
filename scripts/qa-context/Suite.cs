@@ -18,6 +18,7 @@ namespace Acceptance
         static int Main()
         {
             LocalCases();
+            ExternalCases();
             Console.WriteLine("SUMMARY pass={0} fail={1} error={2}", passed, failed, errors);
             Lifetime.Dispose();
             return errors > 0 ? 2 : failed > 0 ? 1 : 0;
