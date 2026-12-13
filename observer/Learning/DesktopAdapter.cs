@@ -21,7 +21,7 @@ namespace IMHelper.App
             Pages.Add("学习与训练", scope => {
                 if (scope.Group) return new Label { Text = "仅支持已获授权的普通私聊。" };
                 return new TrainingPage(scope.Account, scope.Contact, scope.Synthetic, scope.Stop, () => OpenLearning(scope),
-                    () => { if (Actions != null) Actions.Pause(); });
+                    () => InvalidateContext(scope));
             });
             ContextSources.Add((turn, context) => {
                 if (!turn.Verified || turn.Scope.Group || turn.Scope.Synthetic) return;

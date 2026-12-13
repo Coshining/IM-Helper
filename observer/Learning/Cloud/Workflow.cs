@@ -38,6 +38,7 @@ namespace IMHelper.Learning
         {
             State.Pending = null;
             State.Stage = stage;
+            if (State.Revoked) State.Cleanup.Sync(State);
             journal.Save(stage);
         }
 
@@ -135,19 +136,5 @@ namespace IMHelper.Learning
             api.Stop(State.Deployment);
         }
 
-        internal void Revoke()
-        {
-            State.Revoked = true;
-            State.Active = Base;
-            State.Prior = State.Card = null;
-            State.Items.Clear(); State.Trials.Clear();
-            journal.Save("已撤销并清理本地样本");
-        }
-
-        internal void Clear(bool verified)
-        {
-            Require(State.Revoked && verified, "请先撤销本地，再逐项核实百炼文件、任务、权重和部署已清理。");
-            journal.Reset();
-        }
     }
 }

@@ -20,6 +20,16 @@ namespace IMHelper.Learning
         public List<Sample> Items = new List<Sample>();
         public List<Trial> Trials = new List<Trial>();
         public List<string> Events = new List<string>();
+        public CleanupBatch Cleanup;
+        public List<CleanupBatch> Archives = new List<CleanupBatch>();
+
+        internal void EnsureCleanup()
+        {
+            if (Archives == null) Archives = new List<CleanupBatch>();
+            if (!Revoked || Version == null || Cleanup != null) return;
+            Cleanup = new CleanupBatch { Version = Version, RevokedAt = DateTimeOffset.Now.ToString("o") };
+            Cleanup.Sync(this);
+        }
 
         internal IEnumerable<Sample> Holdout { get { return Items.Where(item => item.Set == Samples.Hold).Take(50); } }
         internal bool Ready { get { return !Revoked && DeploymentState == "RUNNING" && !StopRequested && Deployment != null; } }
@@ -69,12 +79,15 @@ namespace IMHelper.Learning
                 return (Record)new DataContractJsonSerializer(typeof(Record)).ReadObject(buffer);
         }
 
-        internal void Refresh() { State = Read(); }
+        internal void Refresh() { State = Read(); State.EnsureCleanup(); }
 
-        internal void Reset()
+        internal void Archive()
         {
-            State = new Record { Revision = State.Revision, Events = State.Events, Reserved = State.Reserved, Month = State.Month, MonthLimit = State.MonthLimit };
-            Save("本人核实云端清理");
+            State.Cleanup.ArchivedAt = DateTimeOffset.Now.ToString("o");
+            State.Archives.Add(State.Cleanup);
+            State = new Record { Revision = State.Revision, Events = State.Events, Archives = State.Archives,
+                Reserved = State.Reserved, Month = State.Month, MonthLimit = State.MonthLimit };
+            Save("逐项清理核验归档");
         }
 
         internal void Save(string action)

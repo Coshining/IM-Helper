@@ -22,7 +22,7 @@ namespace IMHelper.Learning
             var area = Page("3  百炼任务");
             Note(area, Receiver + " · 全参 SFT 一轮，批次 32，需独立验证集及 50 条留出；建议上千条训练数据。文件无默认过期时间。");
             Commands(area, ButtonFor("读取本机记录", () => { LoadStore(); Display(); }), ButtonFor("撤销并清理本地", Revoke),
-                ButtonFor("已手工核实云端清理", ClearCloud));
+                ButtonFor("归档已核实清单", ClearCloud));
             area.Controls.Add(resources);
             key.UseSystemPasswordChar = true;
             Field(area, "北京 API Key（仅本页）", key);
@@ -97,14 +97,14 @@ namespace IMHelper.Learning
         {
             Current();
             if (!Ask("立即停用并清除本地样本、评测与卡片？云端仍需查询、取消、停止并手工删除；已训练权重无法保证单条遗忘。")) return;
-            flow.Revoke(); invalidate(); Discard(); Display();
+            flow.Revoke(); invalidate(); Discard(); prompt.Clear(); prompt.ClearUndo(); Display();
         }
 
         void ClearCloud()
         {
             Current();
-            if (!Ask("确认无云资源，或已在百炼逐项核实：任务结束、MU 停费、部署和模型及上传文件均已清理？核实后将清空资源索引，可排除后重新导入。")) return;
-            flow.Clear(true); Display();
+            if (!Ask("归档本批核验结果并允许重新导入？保留版本和逐项核验记录。")) return;
+            flow.Archive(Current().Version); Display();
         }
 
         void Display()
