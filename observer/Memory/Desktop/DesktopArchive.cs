@@ -44,6 +44,18 @@ namespace IMHelper.Memory
                 return forProfile ? data.AllowProfile : data.AllowHistory;
             }
         }
+
+        internal void RenameDesktop(Binding binding, string title)
+        {
+            lock (gate)
+            {
+                var data = Load(binding);
+                data.Title = Require.Text(title);
+                data.AllowHistory = data.AllowProfile = false;
+                Save(binding, data);
+                Invalidate(binding.Key);
+            }
+        }
     }
 
     internal sealed class DesktopArchive : IDisposable

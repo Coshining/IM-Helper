@@ -1,6 +1,5 @@
 #if IMHELPER_APP
 using System;
-using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -13,6 +12,7 @@ namespace IMHelper.Memory
         readonly DesktopScope scope;
         readonly MemoryBridge bridge;
         readonly TextBox plugin = Field("插件唯一编号", 148), title = Field("已核对的会话标题", 180);
+        readonly TextBox newTitle = Field("新会话标题", 180);
         readonly CheckBox history = new CheckBox { Text = "保存核验后的历史（30 天）", AutoSize = true };
         readonly CheckBox profile = new CheckBox { Text = "向回复预览提供已确认画像和未决事项", AutoSize = true };
         readonly Label status = Ui.Label("未打开档案。请先核对账号、会话编号及插件。", 600);
@@ -45,6 +45,7 @@ namespace IMHelper.Memory
                 Command("关闭档案", CloseArchive), Command("清理过期数据", Sweep)));
             Controls.Add(status);
             Controls.Add(body);
+            body.Controls.Add(Ui.Row(Ui.Label("仅改名时填写新标题", 180), newTitle, Command("重新核对并改名", Rename)));
             body.Controls.Add(Ui.Row(history, profile));
             body.Controls.Add(Ui.Row(Command("保存授权", () => Change(record => record.Service.Consent(record.Chat, history.Checked, profile.Checked))),
                 Command("全部撤销", () => Change(record => record.Service.Consent(record.Chat, false, false))),
@@ -137,7 +138,7 @@ namespace IMHelper.Memory
             entries = null;
             messages.Items.Clear();
             items.Items.Clear();
-            title.Clear(); topic.Clear(); content.Clear(); quotes.Clear();
+            title.Clear(); newTitle.Clear(); topic.Clear(); content.Clear(); quotes.Clear();
             history.Checked = profile.Checked = false;
             coverage.Text = "";
             status.Text = "档案已关闭。";
@@ -176,6 +177,7 @@ namespace IMHelper.Memory
         void SelectItem()
         {
             if (items.SelectedIndex < 0) return;
+            messages.ClearSelected();
             var entry = entries[items.SelectedIndex];
             var item = entry.Item;
             kind.SelectedIndex = (int)item.Kind;
@@ -240,6 +242,15 @@ namespace IMHelper.Memory
         void VerifyCoverage()
         {
             if (view.HasGap && Ask("是否已人工核对历史缺口？此操作不会自动补录。")) Change(record => record.Service.ConfirmCoverage(record.Chat));
+        }
+
+        void Rename()
+        {
+            string value = Require.Text(newTitle.Text.Trim());
+            if (value == title.Text || !Ask("已核对账号和唯一编号，确认改名后仍为同一对象？历史保留，旧授权将撤销。")) return;
+            Change(record => record.Service.RenameDesktop(record.Chat, value));
+            title.Text = value;
+            status.Text = "已改名并撤销授权。请重新打开档案，按需授权。";
         }
 
         void Sweep()

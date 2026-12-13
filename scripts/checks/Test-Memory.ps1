@@ -270,7 +270,14 @@ static class MemoryChecks
             Check(context.Profile == null,"no unverified context");
             turn.Identity = renamed.Identity;
             using (var record = new DesktopArchive(path,scope,"test","合成",false))
+                record.Service.RenameDesktop(record.Chat,"改名");
+            app.Enrich(renamed,context);
+            Check(context.Profile == null,"rename clears permission");
+            using (var record = new DesktopArchive(path,scope,"test","改名",false))
+            {
+                Check(record.Service.ReadHistory(record.Chat).Messages.Length == 2,"rename keeps archive");
                 record.Service.Delete(record.Chat);
+            }
             app.Publish(turn);
             app.Enrich(turn,context);
             Check(context.Profile == null && !Directory.GetFiles(path,"*.imh",SearchOption.AllDirectories).Any(),"delete persists");
