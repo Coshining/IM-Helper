@@ -98,7 +98,7 @@ namespace IMHelper.App
         }
     }
 
-    internal sealed class Selection : IDisposable
+    internal sealed class WindowCandidate : IDisposable
     {
         private delegate void WindowEvent(IntPtr hook, uint code, IntPtr window, int obj, int child, uint thread, uint time);
         [DllImport("user32")] private static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module,
@@ -106,13 +106,68 @@ namespace IMHelper.App
         [DllImport("user32")] private static extern bool UnhookWinEvent(IntPtr hook);
         private readonly WindowEvent callback;
         private readonly Func<IntPtr> foreground;
+        private readonly IntPtr selected;
+        private IntPtr hook;
+        private bool consumed;
+        private volatile bool lost;
+        private Selection confirmed;
+
+        internal WindowCandidate(IntPtr window, Func<IntPtr> foreground)
+        {
+            this.foreground = foreground; selected = window;
+        }
+
+        internal WindowCandidate(IntPtr window) : this(window, Desktop.GetForegroundWindow)
+        {
+            callback = delegate(IntPtr unused, uint code, IntPtr current, int obj, int child, uint thread, uint time) { Changed(current); };
+            hook = SetWinEventHook(3, 3, IntPtr.Zero, callback, 0, 0, 0);
+            if (hook == IntPtr.Zero) lost = true;
+        }
+
+        private void Reject()
+        {
+            lost = true;
+            if (confirmed != null) confirmed.Revoke();
+        }
+
+        internal void Changed(IntPtr window) { if (window != selected) Reject(); }
+        internal bool Valid
+        {
+            get
+            {
+                if (!lost && (selected == IntPtr.Zero || foreground() != selected)) Reject();
+                return !lost;
+            }
+        }
+
+        internal Selection Confirm(IntPtr window, Func<IntPtr, Selection> capture)
+        {
+            if (consumed || window != selected || !Valid) { Reject(); return null; }
+            consumed = true;
+            confirmed = capture(selected);
+            if (confirmed != null && Valid && confirmed.Valid) return confirmed;
+            Reject();
+            return null;
+        }
+
+        public void Dispose()
+        {
+            Reject();
+            if (hook != IntPtr.Zero) { UnhookWinEvent(hook); hook = IntPtr.Zero; }
+            if (confirmed != null) { confirmed.Dispose(); confirmed = null; }
+            GC.KeepAlive(callback);
+        }
+    }
+
+    internal sealed class Selection : IDisposable
+    {
+        private readonly Func<IntPtr> foreground;
         private readonly Func<bool> same;
         private readonly WindowLifetime lifetime;
         private readonly IntPtr selected;
         private readonly System.Threading.CancellationTokenSource lostToken = new System.Threading.CancellationTokenSource();
         private static long generation;
         internal WindowProof Proof { get; private set; }
-        private IntPtr hook;
         private volatile bool lost;
 
         internal Selection(IntPtr window, Func<IntPtr> foreground, Func<bool> same)
@@ -124,10 +179,8 @@ namespace IMHelper.App
         {
             selected = target.Handle;
             foreground = Desktop.GetForegroundWindow;
-            callback = delegate(IntPtr unused, uint code, IntPtr window, int obj, int child, uint thread, uint time) { Changed(window); };
-            hook = SetWinEventHook(3, 3, IntPtr.Zero, callback, 0, 0, 0);
             lifetime = new WindowLifetime(target);
-            same = () => hook != IntPtr.Zero && lifetime.Active && WindowLifetime.SameProcess(target);
+            same = () => lifetime.Active && WindowLifetime.SameProcess(target);
             Proof = new WindowProof(selected, target.Pid, target.ThreadId, target.ProcessStart,
                 System.Threading.Interlocked.Increment(ref generation), lostToken.Token, () => Valid);
         }
@@ -149,7 +202,7 @@ namespace IMHelper.App
             }
         }
 
-        private void Revoke()
+        internal void Revoke()
         {
             if (lost) return;
             lost = true;
@@ -157,12 +210,6 @@ namespace IMHelper.App
             catch (AggregateException) { Audit.Write("selection_cancel_failed"); }
         }
 
-        internal void Changed(IntPtr window) { if (window != selected) Revoke(); }
-        internal bool Confirm(IntPtr window)
-        {
-            if (window == IntPtr.Zero || selected != window) Revoke();
-            return Valid;
-        }
         internal bool Valid
         {
             get
@@ -175,9 +222,7 @@ namespace IMHelper.App
         public void Dispose()
         {
             Revoke(); lostToken.Dispose();
-            if (hook != IntPtr.Zero) { UnhookWinEvent(hook); hook = IntPtr.Zero; }
             if (lifetime != null) lifetime.Dispose();
-            GC.KeepAlive(callback);
         }
     }
 }

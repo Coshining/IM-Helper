@@ -99,15 +99,34 @@ internal static class DesktopCheck
             picker.Arm(confirm, target); picker.Select(++clock);
             Require(identityReads == 1 && registrations == 0, "confirm-original");
         }
-        int checks = 0;
-        using (var selection = new Selection(target, () => target, () => { checks++; return true; }))
+        int processReads = 0, lifetimeChecks = 0;
+        Func<IntPtr, Selection> capture = window => {
+            processReads++;
+            return new Selection(window, () => foreground, () => { lifetimeChecks++; return true; });
+        };
+        using (var waiting = new WindowCandidate(target, () => foreground))
         {
-            Require(selection.Valid, "initial-focus");
-            selection.Changed(other); selection.Changed(target);
-            Require(!selection.Valid && checks == 1, "focus-lost-no-rebind");
+            for (int tick = 0; tick < 125; tick++) if (!waiting.Valid) throw new InvalidOperationException();
+            Require(processReads == 0 && lifetimeChecks == 0, "f8-poll-no-process");
+            waiting.Changed(other); waiting.Changed(target);
+            Require(waiting.Confirm(target, capture) == null && processReads == 0 && lifetimeChecks == 0, "f8-switch-no-process");
         }
-        using (var selection = new Selection(target, () => other, () => { checks++; return true; }))
-            Require(!selection.Valid && checks == 1, "no-foreign-properties");
+        var cancelled = new WindowCandidate(target, () => foreground);
+        cancelled.Dispose();
+        Require(cancelled.Confirm(target, capture) == null && processReads == 0 && lifetimeChecks == 0, "f8-cancel-no-process");
+        using (var waiting = new WindowCandidate(target, () => foreground))
+            Require(waiting.Confirm(IntPtr.Zero, capture) == null && processReads == 0, "f8-timeout-no-process");
+        using (var waiting = new WindowCandidate(target, () => foreground))
+            Require(waiting.Confirm(other, capture) == null && processReads == 0, "f9-other-no-process");
+        using (var waiting = new WindowCandidate(target, () => other))
+            Require(waiting.Confirm(target, capture) == null && processReads == 0, "f9-focus-no-process");
+        using (var waiting = new WindowCandidate(target, () => foreground))
+        {
+            var selection = waiting.Confirm(target, capture);
+            Require(selection != null && processReads == 1 && lifetimeChecks == 1, "f9-only-process");
+            waiting.Changed(other); waiting.Changed(target);
+            Require(!selection.Valid && lifetimeChecks == 1, "focus-lost-no-rebind");
+        }
         bool alive = true;
         using (var selection = new Selection(target, () => target, () => alive))
         {

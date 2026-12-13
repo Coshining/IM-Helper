@@ -17,6 +17,7 @@ namespace IMHelper.App
         private readonly NotifyIcon tray;
         private readonly FollowWindow follow;
         private readonly WindowPicker picker;
+        private WindowCandidate frozen;
         private Selection selection;
         private DesktopScope scope;
         private CancellationTokenSource session;
@@ -141,7 +142,7 @@ namespace IMHelper.App
         private void Selected(IntPtr window)
         {
             if (window == IntPtr.Zero || locked || exiting || !Console.AssistantOnly || !Console.Consent.Checked ||
-                (selection = Selection.Capture(window)) == null)
+                frozen != null || !(frozen = new WindowCandidate(window)).Valid)
             {
                 Pause(); Console.Status.Text = "选取超时或无法核验指定窗口，请重新授权。"; return;
             }
@@ -153,8 +154,8 @@ namespace IMHelper.App
         private void ConfirmSelection(IntPtr window)
         {
             Desktop.PollWindowEvents();
-            if (locked || exiting || stop.WaitOne(0) || selection == null || !Console.AssistantOnly ||
-                !Console.Consent.Checked || !selection.Confirm(window))
+            if (locked || exiting || stop.WaitOne(0) || frozen == null || !Console.AssistantOnly ||
+                !Console.Consent.Checked || (selection = frozen.Confirm(window, Selection.Capture)) == null)
             { Pause(); Console.Status.Text = "确认过期或目标已变化，未开始核验。"; return; }
             ActivateScope(window);
         }
@@ -206,7 +207,7 @@ namespace IMHelper.App
         internal void Poll()
         {
             picker.Expire();
-            if (selection != null && !selection.Valid)
+            if ((frozen != null && !frozen.Valid) || (selection != null && !selection.Valid))
             {
                 Pause(); Console.Status.Text = "指定窗口失焦或已重建，授权作废。请重新选窗。"; return;
             }
@@ -262,7 +263,8 @@ namespace IMHelper.App
         private void Pause()
         {
             picker.Dispose();
-            if (selection != null) { selection.Dispose(); selection = null; }
+            if (frozen != null) { frozen.Dispose(); frozen = null; }
+            selection = null;
             modules.Gate.Pause();
             active = revoked = null;
             follow.Embed();
