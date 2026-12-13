@@ -24,6 +24,8 @@ using System.Text;
 using IMHelper.Memory;
 #if IMHELPER_APP
 using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
 using IMHelper.App;
 using IMHelper.Replies;
 namespace IMHelper.App
@@ -227,6 +229,63 @@ static class MemoryChecks
     }
 
 #if IMHELPER_APP
+    sealed class DeferredReply : IDesktopReplies
+    {
+        internal readonly TaskCompletionSource<Suggestions> Pending = new TaskCompletionSource<Suggestions>();
+        internal DesktopTurn Started;
+        public Task<Suggestions> GenerateAsync(DesktopTurn turn, string tone, IWin32Window owner)
+        {
+            Started = turn;
+            return Pending.Task;
+        }
+    }
+
+    static void RevokeDuringReply(string path)
+    {
+        WindowsFormsSynchronizationContext.AutoInstall = false;
+        var bridge = new MemoryBridge(path);
+        var reply = new DeferredReply();
+        var app = new DesktopModules(bridge) { Replies = reply };
+        using (var stop = new CancellationTokenSource())
+        using (var pane = new ReplyPane(app))
+        {
+            var scope = new DesktopScope("a","c",false,false,stop.Token);
+            var identity = new VerifiedIdentity("test","a","c",false,null,1,1,1,stop.Token,()=>true);
+            var sample = new Snapshot("合成",new Bubble(false,"方式"));
+            using (var record = new DesktopArchive(path,scope,"test","合成",true))
+                record.Service.Consent(record.Chat,true,true);
+            pane.Bind(scope,new ObservedChat(sample,IntPtr.Zero,1,true,identity),()=>true,false);
+            var current = pane.Current;
+            int notices = 0;
+            app.ContextInvalidated += affected => {
+                Check(affected == scope,"affected scope");
+                using (var reopened = new MemoryService(path,true)) Check(reopened != null,"lock released");
+                notices++;
+                pane.Reset(false);
+            };
+            pane.Generate.PerformClick();
+            Check(reply.Started == current && !current.Stop.IsCancellationRequested,"pending reply");
+            bridge.Manage(scope,"test","合成",false,record=>record.Service.ExportEncrypted(record.Chat));
+            Check(notices == 0 && pane.Current == current,"export does not invalidate");
+            bridge.Manage(scope,"test","合成",false,record=>record.Service.Consent(record.Chat,false,false));
+            Check(notices == 1 && current.Stop.IsCancellationRequested && pane.Current == null,"cancelled before return");
+            reply.Pending.SetResult(new Suggestions("过期回复","旧备选","旧依据","旧风险"));
+            Check(pane.Body.Text == "" && pane.Basis.Text == "" && !pane.Copy.Enabled && !pane.Alternate.Enabled,"late reply suppressed");
+            Guid source = Guid.Empty, item = Guid.Empty;
+            bridge.Manage(scope,"test","合成",false,record=>{
+                source = record.Service.ReadHistory(record.Chat).Messages.Single().Id;
+                item = record.Service.Remember(record.Chat,MemoryKind.Fact,"方式","文字",new[]{source});
+                record.Service.SetReview(record.Chat,item,Review.Confirmed);
+            });
+            Check(notices == 2,"one notice per edit");
+            bridge.Manage(scope,"test","合成",false,record=>record.Service.Correct(record.Chat,item,"邮件"));
+            bridge.Manage(scope,"test","合成",false,record=>record.Service.DeleteSource(record.Chat,source));
+            bridge.Manage(scope,"test","合成",false,record=>record.Service.RenameDesktop(record.Chat,"改名"));
+            bridge.Manage(scope,"test","改名",false,record=>record.Service.Delete(record.Chat));
+            Check(notices == 6,"correction source rename deletion");
+        }
+    }
+
     static void Desktop(string path)
     {
         using (var stop = new CancellationTokenSource())
@@ -323,6 +382,7 @@ static class MemoryChecks
         }
     }
 #endif
+    [STAThread]
     static int Main(string[] args)
     {
         try
@@ -336,6 +396,7 @@ static class MemoryChecks
             NativeReplay(args[0]);
 #if IMHELPER_APP
             Desktop(Path.Combine(args[0],"desktop"));
+            RevokeDuringReply(Path.Combine(args[0],"revoke"));
 #endif
             Console.WriteLine(count);
             return 0;
@@ -358,6 +419,7 @@ try {
     if ($Desktop) {
         $files += '/define:IMHELPER_APP'
         foreach ($file in 'App/Ports.cs','App/ConsoleWindow.cs','App/DesktopGate.cs','Timeline.cs','Audit.cs',
+            'App/ReplyPane.cs','Decisions/Desktop/WritePort.cs','Decisions/Contracts.cs','Decisions/Policy.cs','Decisions/Vault.cs',
             'Replies/ReplyContext.cs','Replies/ReplyPreview.cs','Replies/ReplyStore.cs','Replies/ReplyResult.cs',
             'Replies/CloudReplyService.cs') {
             $files += Join-Path $root "observer/$file"

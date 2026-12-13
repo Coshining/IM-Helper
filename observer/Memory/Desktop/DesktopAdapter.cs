@@ -16,6 +16,7 @@ namespace IMHelper.App
 
         private void WireMemory(MemoryBridge bridge)
         {
+            bridge.Invalidated += InvalidateContext;
             Pages.Add("记忆与画像", scope => new MemoryPanel(scope, bridge));
             Observed += bridge.Observe;
             ContextSources.Add(bridge.Supply);

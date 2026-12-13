@@ -28,6 +28,7 @@ namespace IMHelper.Memory
         readonly Dictionary<string, Archive> transient = new Dictionary<string, Archive>();
         long generation;
         bool persistent, disposed;
+        internal bool Committed { get; private set; }
 
         public MemoryService(string directory, bool enablePersistence = false, Func<DateTimeOffset> utcNow = null)
             : this(directory, enablePersistence, utcNow, true) { }
@@ -56,6 +57,7 @@ namespace IMHelper.Memory
                     {
                         archive.Revision = Guid.NewGuid();
                         vault.Save(key, archive);
+                        Committed = true;
                         changed++;
                     }
                 }
@@ -184,7 +186,11 @@ namespace IMHelper.Memory
         void Save(Binding binding, Archive data)
         {
             data.Revision = Guid.NewGuid();
-            if (binding.Persistent) vault.Save(binding.Key, data);
+            if (binding.Persistent)
+            {
+                vault.Save(binding.Key, data);
+                Committed = true;
+            }
         }
 
         public byte[] ExportEncrypted(Binding binding)
@@ -214,7 +220,11 @@ namespace IMHelper.Memory
             {
                 Validate(binding);
                 Invalidate(binding.Key);
-                if (binding.Persistent) vault.Delete(binding.Key);
+                if (binding.Persistent)
+                {
+                    vault.Delete(binding.Key);
+                    Committed = true;
+                }
             }
         }
 

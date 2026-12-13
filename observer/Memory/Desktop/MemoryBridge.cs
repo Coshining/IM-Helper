@@ -13,6 +13,40 @@ namespace IMHelper.Memory
     {
         internal readonly string Root;
         internal MemoryBridge(string root) { Root = root; }
+        internal event Action<DesktopScope> Invalidated;
+
+        internal void Manage(DesktopScope scope, string plugin, string title, bool create, Action<DesktopArchive> operation)
+        {
+            var record = new DesktopArchive(Root, scope, plugin, title, create);
+            try
+            {
+                using (record)
+                {
+                    if (record.Chat == null) throw new InvalidOperationException("没有匹配档案。请核对编号和标题，勿按同名合并。");
+                    record.Check();
+                    operation(record);
+                }
+            }
+            finally { if (record.Service != null && record.Service.Committed) Notify(scope); }
+        }
+
+        internal int Sweep(DesktopScope scope)
+        {
+            scope.Stop.ThrowIfCancellationRequested();
+            if (scope.Synthetic || !scope.Stop.CanBeCanceled) throw new OperationCanceledException();
+            var service = new MemoryService(Root, true, null, false);
+            try
+            {
+                using (service) return service.SweepExpired();
+            }
+            finally { if (service.Committed) Notify(scope); }
+        }
+
+        void Notify(DesktopScope scope)
+        {
+            var notify = Invalidated;
+            if (notify != null) notify(scope);
+        }
 
         internal void Observe(DesktopTurn turn)
         {

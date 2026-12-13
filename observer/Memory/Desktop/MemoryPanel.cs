@@ -125,11 +125,7 @@ namespace IMHelper.Memory
         {
             if (create && !Ask("已核对插件编号、账号、对象唯一编号和会话标题？新档案默认不保存历史，不使用画像。")) return;
             string expected = String.IsNullOrWhiteSpace(title.Text) && !create ? null : Require.Text(title.Text.Trim());
-            using (var record = new DesktopArchive(bridge.Root, scope, plugin.Text.Trim(), expected, create))
-            {
-                if (record.Chat == null) throw new InvalidOperationException("没有匹配档案。请核对编号和标题，勿按同名合并。");
-                Reload(record);
-            }
+            bridge.Manage(scope, plugin.Text.Trim(), expected, create, Reload);
         }
 
         void CloseArchive()
@@ -190,9 +186,8 @@ namespace IMHelper.Memory
 
         void Change(Action<DesktopArchive> edit)
         {
-            using (var record = new DesktopArchive(bridge.Root, scope, plugin.Text.Trim(), title.Text, false))
+            bridge.Manage(scope, plugin.Text.Trim(), title.Text, false, record =>
             {
-                record.Check();
                 if (!record.Service.IsCurrent(record.Chat, view.Revision))
                 {
                     Reload(record);
@@ -201,7 +196,7 @@ namespace IMHelper.Memory
                 edit(record);
                 if (record.Service.IsCurrent(record.Chat)) Reload(record);
                 else CloseArchive();
-            }
+            });
         }
 
         void Edit(Action<DesktopArchive, MemoryItem> edit)
@@ -258,8 +253,7 @@ namespace IMHelper.Memory
         {
             if (!Ask("清理当前 Windows 用户下所有本机档案的过期数据？独立备注保留。")) return;
             CloseArchive();
-            using (var service = new MemoryService(bridge.Root, true, null, false))
-                status.Text = "已清理过期数据，更新 " + service.SweepExpired() + " 个档案。";
+            status.Text = "已清理过期数据，更新 " + bridge.Sweep(scope) + " 个档案。";
         }
 
         void Export()
