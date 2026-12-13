@@ -51,13 +51,16 @@ internal sealed class Weixin : IWindowSource
         return matches.Length == 1 ? matches[0] : null;
     }
 
-    internal static Kind Classify(string role, string caption)
+    private const string GenericQt = "Qt51514QWindowIcon";
+
+    internal static Kind Classify(string role, string caption, bool chatInput = false, bool messages = false)
     {
         if (role == "mmui::MainWindow") return Kind.Main;
+        if (String.IsNullOrWhiteSpace(caption)) return Kind.Unknown;
         if (role == "mmui::ChatSingleWindow") return Kind.Chat;
-        if (role != "Qt51514QWindowIcon" || String.IsNullOrWhiteSpace(caption)) return Kind.Unknown;
+        if (role != GenericQt || !chatInput || !messages) return Kind.Unknown;
         if (caption == "微信" || caption == "Weixin") return Kind.Main;
-        return caption == "文件传输助手" ? Kind.Chat : Kind.Unknown;
+        return Kind.Chat;
     }
 
     public List<Target> Discover()
@@ -97,12 +100,24 @@ internal sealed class Weixin : IWindowSource
         if (!Desktop.IsWindowVisible(handle) || !Desktop.Caption(handle, true).StartsWith("Qt")) return;
         try
         {
-            var role = AutomationElement.FromHandle(handle).Current.ClassName;
+            var root = AutomationElement.FromHandle(handle);
+            var role = root.Current.ClassName;
             var caption = Desktop.Caption(handle);
-            found.Add(new Target(handle, pid, Classify(role, caption), caption, start, thread));
+            bool input = role == GenericQt && HasControl(root, ControlType.Edit, AutomationElement.AutomationIdProperty, "chat_input_field");
+            bool messages = input && HasControl(root, ControlType.List, AutomationElement.NameProperty, "消息");
+            found.Add(new Target(handle, pid, Classify(role, caption, input, messages), caption, start, thread));
         }
         catch (ElementNotAvailableException) { }
         catch (System.Runtime.InteropServices.COMException) { }
+    }
+
+    private static bool HasControl(AutomationElement root, ControlType type, AutomationProperty property, string value)
+    {
+        var condition = new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, type),
+            new PropertyCondition(property, value),
+            new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
+        return root.FindFirst(TreeScope.Descendants, condition) != null;
     }
 
     internal static void Report()

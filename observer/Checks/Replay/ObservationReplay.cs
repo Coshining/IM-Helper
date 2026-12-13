@@ -40,12 +40,36 @@ internal static class ObservationReplay
     [STAThread]
     private static int Main()
     {
+        const string qt = "Qt51514QWindowIcon";
+        Require(Weixin.Classify(qt, "普通窗口") == Kind.Unknown && Weixin.Classify(qt, "文件传输助手") == Kind.Unknown &&
+            Weixin.Classify(qt, "微信") == Kind.Unknown, "role.noCaptionTrust");
+        Require(Weixin.Classify(qt, "甲", true, false) == Kind.Unknown &&
+            Weixin.Classify(qt, "甲", false, true) == Kind.Unknown, "role.incomplete");
+        Require(Weixin.Classify("mmui::SNSWindow", "甲", true, true) == Kind.Unknown, "role.conflicting");
+        Require(Weixin.Classify(qt, "甲", true, true) == Kind.Chat &&
+            Weixin.Classify(qt, "微信", true, true) == Kind.Main, "role.pairedControls");
+        Require(Weixin.Classify("mmui::ChatSingleWindow", "甲") == Kind.Chat, "role.explicitChat");
         var surface = new Surface(1, Kind.Main, "Weixin", new Rectangle(0, 0, 600, 640), 1);
         Desktop.Layers.Add(surface);
         Desktop.Foreground = surface.Target.Handle;
         Recognizer.Frames[1] = ReadOnlyChecks.View("A", "x");
         Recognizer.Frames[2] = ReadOnlyChecks.View("A", "x", "x");
         Recognizer.Frames[3] = ReadOnlyChecks.View("B", "y");
+        foreach (var kind in new[] { Weixin.Classify("mmui::ChatSingleWindow", "A"), Weixin.Classify(qt, "A", true, true) })
+        {
+            var chat = new Surface(2, kind, "A", surface.Area, 1);
+            Desktop.Layers[0] = chat;
+            Desktop.Foreground = chat.Target.Handle;
+            using (var independent = new Watch(chat.Target, false))
+            {
+                Tick(independent, chat);
+                Finish(independent, chat);
+                Require(independent.Preview != null && independent.Revalidate(independent.Generation, independent.Preview),
+                    "role.independentPreview");
+            }
+        }
+        Desktop.Layers[0] = surface;
+        Desktop.Foreground = surface.Target.Handle;
         using (var watch = new Watch(surface.Target, false))
         {
             Tick(watch, surface);
