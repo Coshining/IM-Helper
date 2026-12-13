@@ -155,7 +155,9 @@ namespace IMHelper.Memory
 
         internal bool Purge(DateTimeOffset now)
         {
-            return Rows.RemoveAll(row => row.Expires <= now) > 0;
+            int removed = Rows.RemoveAll(row => row.Expires <= now);
+            removed += Items.RemoveAll(item => item.Expires <= now);
+            return removed > 0;
         }
 
         internal int? Locate(Observation[] page, bool older)

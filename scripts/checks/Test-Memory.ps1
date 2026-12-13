@@ -128,6 +128,58 @@ static class MemoryChecks
         }
     }
 
+    static void Profile(string path)
+    {
+        var now = DateTimeOffset.UtcNow;
+        using (var service = new MemoryService(path,true,()=>now))
+        {
+            var chat = service.Bind(first,direct,"合成","profile");
+            var other = service.Bind(second,direct,"合成","profile-2");
+            var rows = Enumerable.Range(1,30).Select(index=>Peer("合成消息"+index)).ToArray();
+            service.Merge(chat,Capture.Baseline,true,rows);
+            var snapshot = service.Context(chat);
+            Check(snapshot.Recent.Length == 20 && snapshot.Turn.Length == 30 && snapshot.SummarySources.Length == 2,"budget");
+            Guid source = snapshot.Turn[0].Id;
+            Reject(()=>service.Remember(other,MemoryKind.Fact,"方式","文字",new[]{source}),"cross chat");
+            Reject(()=>service.Remember(chat,MemoryKind.Inference,"方式","文字"),"requires evidence");
+            var fact = service.Remember(chat,MemoryKind.Fact,"方式","文字",new[]{source});
+            var guess = service.Remember(chat,MemoryKind.Inference,"方式","语音",new[]{snapshot.Turn[1].Id});
+            Check(service.ReadProfile(chat).All(entry=>entry.Conflicting && entry.Quotes.Length == 1),"quotes");
+            Check(!service.Context(chat,"方式").Relevant.Any(),"conflict withheld");
+            service.SetEnabled(chat,guess,false);
+            service.Correct(chat,fact,"本次文字");
+            Check(service.Context(chat,"方式").Relevant.Single().Review == Review.Locked,"pin");
+            Reject(()=>service.Remember(chat,MemoryKind.Fact,"方式","电话",new[]{source}),"locked");
+            service.Forget(chat,guess);
+            Guid revision = service.Context(chat).Revision;
+            Guid corrected = service.CorrectSource(chat,source,"修正");
+            Check(!service.IsCurrent(chat,revision) && !service.ReadProfile(chat).Any(),"invalidate");
+            Reject(()=>service.Remember(chat,MemoryKind.Fact,"方式","文字",new[]{source}),"obsolete source");
+            var issue = service.Remember(chat,MemoryKind.OpenIssue,"事项","待确认",new[]{corrected});
+            Check(service.Context(chat).Issues.Length == 1,"open");
+            service.Resolve(chat,issue);
+            Check(!service.Context(chat).Issues.Any(),"resolved");
+            service.Recall(chat,corrected);
+            Check(!service.Context(chat).SummarySources.Any() && !service.ReadProfile(chat).Any(),"recall");
+            Check(service.Merge(chat,Capture.History,false,rows).Added == 0 && service.ReadHistory(chat).Messages.Length == 29,"replay deleted");
+            service.Remember(chat,MemoryKind.Fact,"来源","应删除",new[]{snapshot.Turn[1].Id,snapshot.Turn[2].Id});
+            service.DeleteSource(chat,snapshot.Turn[2].Id);
+            Check(!service.ReadProfile(chat).Any(),"delete evidence");
+            service.Remember(chat,MemoryKind.Inference,"时段","上午",new[]{snapshot.Turn[3].Id});
+            service.Remember(chat,MemoryKind.Note,"备注","独立保存");
+            Check(service.ReadProfile(chat).First().Item.Expires == now.AddDays(30),"review date");
+            now = now.AddDays(30);
+            Check(service.ReadProfile(chat).Single().Item.Kind == MemoryKind.Note,"note retained");
+            var group = service.Bind(second,new ChatScope("demo","account-a",ChatKind.Group),"合成","profile");
+            service.Merge(group,Capture.Baseline,true,new Observation(Direction.Peer,"询问","甲"),new Observation(Direction.Peer,"询问","乙"));
+            var ids = service.ReadHistory(group).Messages.Select(row=>row.Id).ToArray();
+            Reject(()=>service.Remember(group,MemoryKind.Fact,"来源","多人",ids),"group speakers");
+            service.Remember(group,MemoryKind.Note,"询问","私人备注");
+            service.Remember(group,MemoryKind.Fact,"询问","甲的情况",new[]{ids[0]});
+            Check(!service.Context(group).Relevant.Any(),"private and group");
+        }
+    }
+
     static int Main(string[] args)
     {
         try
@@ -137,6 +189,7 @@ static class MemoryChecks
             Check(ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser).SequenceEqual(sample), "DPAPI");
             Identity(args[0]);
             Timeline(args[0]);
+            Profile(args[0]);
             Console.WriteLine(count);
             return 0;
         }
