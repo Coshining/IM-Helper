@@ -11,6 +11,7 @@ internal sealed class Watch : IDisposable
     private readonly Timeline timeline = new Timeline();
     private readonly Sidebar panel;
     private readonly bool demo;
+    private readonly WindowLifetime lifetime;
     private Recognizer reader;
     private Task<Snapshot> pending;
     private byte[] last;
@@ -24,7 +25,7 @@ internal sealed class Watch : IDisposable
     private int sessionEpoch;
     private int acceptedEpoch;
     private volatile bool locked;
-    private bool ValidSession { get { return !disposed && !locked && Volatile.Read(ref sessionEpoch) == acceptedEpoch; } }
+    private bool ValidSession { get { return !disposed && !locked && Volatile.Read(ref sessionEpoch) == acceptedEpoch && (demo || lifetime.Active); } }
     internal Snapshot Preview { get { return visibleFrame && ValidSession ? timeline.Current : null; } }
     internal int Added { get { return Preview == null ? 0 : timeline.Added; } }
     internal Rectangle PanelArea { get { return panel.Visible ? Desktop.Bounds(panel.Handle) : Rectangle.Empty; } }
@@ -37,8 +38,16 @@ internal sealed class Watch : IDisposable
     {
         Target = target;
         this.demo = demo;
+        if (!demo) lifetime = new WindowLifetime(target);
         panel = new Sidebar(timeline, demo ? "模拟数据" : "本机 OCR");
         SystemEvents.SessionSwitch += SessionChanged;
+    }
+
+    internal bool CanReuse(Target current)
+    {
+        return !disposed && current != null && current.Handle == Target.Handle && current.Pid == Target.Pid &&
+            current.Kind == Target.Kind && current.Caption == Target.Caption && current.ThreadId == Target.ThreadId &&
+            current.ProcessStart == Target.ProcessStart && (demo || lifetime.Active);
     }
 
     private void SessionChanged(object sender, SessionSwitchEventArgs change)
@@ -163,6 +172,7 @@ internal sealed class Watch : IDisposable
         if (disposed) return;
         disposed = true;
         SystemEvents.SessionSwitch -= SessionChanged;
+        if (lifetime != null) lifetime.Dispose();
         Interrupt();
         panel.Dispose();
         if (pending != null && !pending.IsCompleted)

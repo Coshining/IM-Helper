@@ -44,6 +44,7 @@ internal static class Desktop
 
     internal static bool Clear(Target target, Rectangle area)
     {
+        if (target.Kind == Kind.Unknown || !WindowLifetime.SameProcess(target)) return false;
         int pid;
         GetWindowThreadProcessId(target.Handle, out pid);
         if (pid != target.Pid || Bounds(target.Handle) != area || Caption(target.Handle) != target.Caption ||

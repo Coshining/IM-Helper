@@ -37,7 +37,10 @@ try {
         'Checks/VisionChecks','Checks/StateChecks','Checks/ParallelChecks','Checks/LiveCheck') | ForEach-Object { Join-Path $root "observer/$_.cs" }
     $hostPath = Join-Path $out 'observer/Host.cs'
     $refs = @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { "/r:$framework/WPF/$_.dll" }
-    Build ($common + $native + $hostPath) ($refs + @('/target:library',"/out:$out/Native.dll"))
+    $lifetime = Join-Path $root 'observer/Checks/Replay/LifetimeCheck.cs'
+    Build ($common + $native + $hostPath + $lifetime) ($refs + @('/define:LOCAL_WINDOW_TEST','/target:exe',"/out:$out/Local.exe"))
+    & "$out/Local.exe" | ForEach-Object { Report $_ }
+    if ($LASTEXITCODE) { throw 'Local window verification failed' }
     $desktop = Source 'observer/Windows/Desktop.cs'
     $weixin = Source 'observer/Windows/Weixin.cs'
     $safe = $weixin.Substring(0,$weixin.IndexOf('    public List<Target> Discover()')).Replace('using System.Windows.Automation;', 'using System.Drawing;').Replace('sealed class Weixin','sealed partial class Weixin')
@@ -46,10 +49,11 @@ try {
     [IO.File]::WriteAllText("$out/Safe.cs",$safe)
     [IO.File]::WriteAllText("$out/Host.cs",[IO.File]::ReadAllText($hostPath).Replace('DateTime.UtcNow','ReplayClock.UtcNow'))
     [IO.File]::WriteAllText("$out/Watch.cs",(Source 'observer/Watch.cs').Replace('DateTime.UtcNow','ReplayClock.UtcNow'))
-    $files = $common + @("$out/Host.cs","$out/Watch.cs","$out/Safe.cs")
+    $files = @($common | Where-Object { (Split-Path -Leaf $_) -ne 'WindowLifetime.cs' })
+    $files += @("$out/Host.cs","$out/Watch.cs","$out/Safe.cs",(Join-Path $root 'observer/Checks/Replay/ObservationReplay.cs'))
     $files += @(Get-ChildItem "$out/scripts/qa" -Filter '*.cs' | ForEach-Object FullName)
     $exe = Join-Path $out 'Replay.exe'
-    Build $files @('/target:exe',"/out:$exe")
+    Build $files @('/define:OBSERVATION_REPLAY','/target:exe','/main:ReadOnlyChecks',"/out:$exe")
     $results = @(& $exe)
     if ($LASTEXITCODE -notin @(0,2)) { throw 'Replay failed' }
     $results | ForEach-Object { Report $_ }
@@ -57,6 +61,9 @@ try {
     $failures = @($results | Where-Object { $_ -like 'FAIL *' -and ($_ -split ' ')[1] -notin $external })
     Report "observationFailures=$($failures.Count) externalCases=$($external -join ',')"
     if ($failures.Count) { exit 2 }
+    Build $files @('/define:OBSERVATION_REPLAY','/target:exe','/main:ObservationReplay',"/out:$out/Actions.exe")
+    & "$out/Actions.exe" | ForEach-Object { Report $_ }
+    if ($LASTEXITCODE) { throw 'Action validation failed' }
 } catch {
     Report "infrastructure_error line=$($_.InvocationInfo.ScriptLineNumber)"
     throw
