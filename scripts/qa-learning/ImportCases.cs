@@ -65,26 +65,37 @@ namespace IMHelper.Learning
                 samples.Items.Single().Reply == "〈匿名〉。〈匿名〉。〈匿名〉。〈联系方式〉。〈联系方式〉", "beforeLocal=true inputLength=" + pair.Input.Length + " replyLength=" + pair.Reply.Length);
             pair.Reply = "电话 00000000000";
             Check("T10.edit", Blocked(() => new Samples(clean.Examples, Rules()), "请修订"), "review rechecked");
-            const string number = "000.0000.0000";
-            var grouped = Csv(Row(0, false, "请确认"), Row(1, true, "联系电话：" + number));
-            bool kept = grouped.Examples.Any() && new Samples(grouped.Examples, Rules()).Items.Any(item => item.Reply.Contains(number));
+            var grouped = Csv(Row(0, false, "请确认"), Row(1, true, PhoneReply));
+            bool kept = grouped.Examples.Any() && new Samples(grouped.Examples, Rules()).Items.Any(item => item.Reply.Contains(PhoneReply));
             Check("T10.grouped-phone", !kept, "dottedPhoneIntact=" + kept);
+            var wire = new Transport();
+            using (var api = wire.Client())
+            {
+                var batch = Batch(500, includePhone: true);
+                var flow = Open("mask");
+                flow.Accept(batch, "synthetic-csv", batch.Card());
+                flow.Submit(api, true, 10, 30);
+                int matches = wire.Files.SelectMany(file => file).Count(row => row.messages[1].role == "assistant"
+                    && row.messages[1].content.Contains(PhoneReply));
+                Check("T10.phone-payload", wire.Files.Count == 2 && matches == 0, "mockFiles=" + wire.Files.Count + " intactAssistantRows=" + matches);
+            }
         }
 
+        const string PhoneReply = "联系电话：000.0000.0000";
         static string Question(int index) { return "询问" + (char)(0x5500 + index) + "项目"; }
         static string Answer(int index) { return "好的" + (char)(0x6100 + index) + "安排"; }
 
-        static Samples Batch(int count, bool contacts = false)
+        static Samples Batch(int count, bool contacts = false, bool includePhone = false)
         {
             var rules = Rules();
             if (contacts) rules.Only = null;
             var source = new StringBuilder(ImportRules.Columns).AppendLine();
             for (int index = 0; index < count; index++)
             {
-                string peer = contacts ? "Alias" + (index / 2) : "Peer";
-                int start = (index / 2) * 60 + (index % 2) * 2;
+                string peer = contacts ? "Alias" + (index % 10) : "Peer";
+                int start = contacts ? index * 60 : (index / 2) * 60 + (index % 2) * 2;
                 source.AppendLine(Row(start, false, Question(index), "", peer));
-                source.AppendLine(Row(start + 1, true, Answer(index), "", peer));
+                source.AppendLine(Row(start + 1, true, includePhone && index == 10 ? PhoneReply : Answer(index), "", peer));
             }
             var report = HistoryImport.Preview(new StringReader(source.ToString()), false, rules);
             return new Samples(report.Examples, rules);
@@ -102,7 +113,7 @@ namespace IMHelper.Learning
                 var rows = Batch(20, contacts).Items;
                 Check(contacts ? "T10.contact" : "T10.segment", rows.Count == 20 && Enumerable.Range(0, 20).All(index =>
                     rows.Count(item => item.Input == Question(index) && item.Reply == Answer(index)
-                        && item.Set == (index < 16 ? "训练" : index < 18 ? "验证" : "留出")) == 1),
+                        && item.Set == ExpectedSet(contacts ? index % 10 : index / 2)) == 1),
                     "split=" + String.Join("/", rows.GroupBy(item => item.Set).Select(group => group.Count())));
             }
             Check("T10.discard-core", Open("preview").State.Version == null && !Directory.Exists(Path.Combine(root, "preview")), "no approval; no journal; UI not invoked");
@@ -113,5 +124,7 @@ namespace IMHelper.Learning
             Check("T10.card", state.Card == card && card.Contains(Answer(0)) && !card.Contains(Answer(19)) && state.Stage == "本地批准，未上传"
                 && state.Model == null && state.TaskId == null && state.Training == null, "edited=true localOnly=" + (state.Training == null));
         }
+
+        static string ExpectedSet(int group) { return group < 8 ? "训练" : group == 8 ? "验证" : "留出"; }
     }
 }
