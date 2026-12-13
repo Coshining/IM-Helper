@@ -88,10 +88,36 @@ static class Checks
         Check(service.Preview(Context()).Status == ReplyStatus.BudgetExceeded, "budget");
     }
 
+    const string Answer = @"{""candidates"":[{""body"":""Hello"",""tone"":""short""},{""body"":""Hi!"",""tone"":""casual""}],
+        ""recommended"":2,""judgment"":""ask"",""basis"":""source"",""citations"":[1],""risk"":""pricing"",""decision"":""human"",""next"":""verify""}";
+    static byte[] Response(string answer, bool usage = true)
+    {
+        string content = System.Web.HttpUtility.JavaScriptStringEncode(answer, true);
+        return Encoding.UTF8.GetBytes("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"role\":\"assistant\",\"content\":" + content + "}}]" +
+            (usage ? ",\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":50}" : "") + "}");
+    }
+
+    static void Parsing()
+    {
+        var demo = DemoReplyService.Sample();
+        Check(demo.Status == ReplyStatus.Demo && demo.Candidates.Count == 2 && !demo.ChargeYuan.HasValue, "demo");
+        var result = ReplyParser.Parse(Response(Answer), Context().Evidence, Settings(), Key);
+        Check(result.Status == ReplyStatus.Success && result.Candidates[1].Body == "Hi!" && result.RecommendedIndex == 1, "body");
+        Check(result.Decision == ReplyDecision.Human && result.Basis == "source" && result.Risk == "pricing" &&
+            result.Citations.Single().Location == "p2" && result.ChargeYuan == 0.002m, "metadata");
+        foreach (var broken in new[] { "plain", Answer.Replace("[1]", "[2]"), Answer.Replace("Hi!", "Hello"),
+            Answer.Replace("Hello", "风险：私密"), Answer.Replace("human", "approve"), Answer.Replace("Hi!", Key),
+            Answer.Replace("\"Hello\"", "42"), Answer.Replace("\"Hi!\"", "\"Hi!\",\"body\":\"extra\""), Answer + " trailing" }) {
+            var rejected = ReplyParser.Parse(Response(broken), Context().Evidence, Settings(), Key);
+            Check(rejected.Status == ReplyStatus.InvalidResponse && rejected.Candidates.Count == 0 && rejected.ChargeYuan.HasValue, "invalid");
+        }
+    }
+
     public static void Main()
     {
         Storage();
         Preview();
+        Parsing();
         Console.WriteLine("checks=" + count);
     }
 }
