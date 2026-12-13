@@ -12,6 +12,11 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $logs = Join-Path $root 'logs'
 $bin = Join-Path $root '.codex/observer'
+$runtimeRoot = $root
+if ($Action -eq 'AppCheck') {
+    $runtimeRoot = Join-Path $bin ('app-check-' + [Guid]::NewGuid().ToString('N'))
+    $logs = Join-Path $runtimeRoot 'logs'
+}
 $exe = Join-Path $bin 'Observer.exe'
 foreach ($dir in @($logs, $bin)) { [void][IO.Directory]::CreateDirectory($dir) }
 
@@ -99,7 +104,7 @@ try {
         if ($LASTEXITCODE) { throw 'Provider check failed' }
     }
     $argument = if ($Action -eq 'Start') { $Mode } else { $Action }
-    $proc = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList $argument -WindowStyle Hidden -PassThru
+    $proc = Start-Process -FilePath $exe -WorkingDirectory $runtimeRoot -ArgumentList $argument -WindowStyle Hidden -PassThru
     if ($Action -eq 'Start') {
         if ($proc.WaitForExit(900)) { throw 'Observer exited early' }
         Write-State "started mode=$Mode"
