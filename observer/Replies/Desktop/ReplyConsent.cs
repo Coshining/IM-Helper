@@ -36,7 +36,7 @@ namespace IMHelper.Replies
             var summary = Ui.Label(settings.Provider + "  /  " + settings.Region + "  /  " + settings.Model + "\n" +
                 settings.Endpoint + "\n保留说明：" + settings.Retention + "\n数据：" + Categories(plan.Data) +
                 "\n估计输入 " + plan.EstimatedInputTokens + "，最多输出 " + settings.MaxOutputTokens +
-                " Token；本次预留 " + Yuan(plan.EstimatedYuan) + "\n" + Budget(settings, plan.Usage), 620);
+                " Token；本次预计预留 " + Yuan(plan.EstimatedYuan) + "\n" + Budget(settings, plan.Usage), 620);
             header.Controls.Add(summary);
             header.Resize += delegate { summary.MaximumSize = new Size(Math.Max(320, header.ClientSize.Width - 32), 0); };
             Request.Text = plan.Payload;
@@ -85,9 +85,12 @@ namespace IMHelper.Replies
 
         internal static string Budget(ReplySettings settings, ReplyUsage usage)
         {
-            return "今日计费 " + Yuan(usage.DailyYuan) + "，预留 " + Yuan(usage.DailyReservedYuan) + "，上限 " +
-                Yuan(settings.DailyLimitYuan) + "\n本月计费 " + Yuan(usage.MonthlyYuan) + "，预留 " +
-                Yuan(usage.MonthlyReservedYuan) + "，上限 " + Yuan(settings.MonthlyLimitYuan);
+            string day = settings == null ? "" : "，上限 " + Yuan(settings.DailyLimitYuan);
+            string month = settings == null ? "" : "，上限 " + Yuan(settings.MonthlyLimitYuan);
+            return "今日估算 " + Yuan(usage.DailyYuan) + "，待核预留 " + Yuan(usage.DailyReservedYuan) + day +
+                "\n本月估算 " + Yuan(usage.MonthlyYuan) + "，待核预留 " + Yuan(usage.MonthlyReservedYuan) + month +
+                "\n本月服务商回报用量（Token）：输入 " + usage.MonthlyInputTokens + "，输出 " + usage.MonthlyOutputTokens +
+                "\n账单未核销：金额按所填单价估算，不是服务商实际扣费。";
         }
 
         internal static async Task<bool> AskAsync(IWin32Window owner, ReplyPreview plan, CancellationToken stop)

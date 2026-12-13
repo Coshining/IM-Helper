@@ -127,6 +127,8 @@ namespace IMHelper.Replies.Checks
             Assert(Wait(adapter.GenerateManagedAsync(Turn(2, "验证码"))).First == "", "unsafe");
             Assert(Wait(adapter.GenerateManagedAsync(Turn(2, "您好", null, true))).First == "" && requests == 0, "baseline");
             var generated = Wait(adapter.GenerateManagedAsync(next));
+            Assert(generated.Basis.Contains("输入 100") && generated.Basis.Contains("输出 50") &&
+                generated.Basis.Contains("本地估算") && generated.Basis.Contains("账单未核销"), "usage-display");
             Assert(generated.First == "您好呀！" && requests == 1 && payload.Contains("您好") && !payload.Contains("private-") &&
                 !payload.Contains(scope.Contact) && !payload.Contains(scope.Account), "cloud");
             Assert(Wait(adapter.GenerateManagedAsync(next)).First == "" && requests == 1, "dedupe");
@@ -192,6 +194,9 @@ namespace IMHelper.Replies.Checks
             var cleared = Wait(pending);
             delayed.SetResult(new byte[0]);
             Assert(cleared.Status == ReplyStatus.Stale && cleared.Candidates.Count == 0, "clear-in-flight");
+            string unconfirmed = ReplyDisplay.Show(cleared).Risk;
+            Assert(unconfirmed.Contains("待核预留") && unconfirmed.Contains("账单未核销") &&
+                !unconfirmed.Contains("服务商回报用量"), "unconfirmed-display");
             var state = store.Read();
             Assert(state.Settings == null && state.Token == null && !File.Exists(file + ".tmp"), "cleared");
             Assert(service.Preview(context).Status == ReplyStatus.NotConfigured && other.Settings != null &&
@@ -211,6 +216,9 @@ namespace IMHelper.Replies.Checks
                 page.ApiKey.Text = "unsaved-fake";
                 Assert(page.ClearSettings() && notified && !page.LoadSaved() && page.ApiKey.Text == "" &&
                     !page.ApiKey.CanUndo && store.Settings == null, "clear-ui");
+                Assert(page.BudgetText.Contains("输入 " + after.MonthlyInputTokens) && page.BudgetText.Contains("账单未核销") &&
+                    page.BudgetText.Contains("待核预留 " + ReplyConsent.Yuan(after.MonthlyReservedYuan)) &&
+                    !page.BudgetText.Contains("上限"), "cleared-ledger-ui");
             }
             var demo = new DesktopScope(scope.Account, scope.Contact, false, true, stop.Token);
             using (var page = new ReplySettingsPage(demo, other))

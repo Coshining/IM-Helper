@@ -30,8 +30,11 @@ namespace IMHelper.Replies
 
         internal static Suggestions Show(ReplyResult result)
         {
-            string cost = result.ChargeYuan.HasValue ? "计费估算 " + ReplyConsent.Yuan(result.ChargeYuan) :
-                result.ReservedYuan > 0 ? "费用待核，预留 " + ReplyConsent.Yuan(result.ReservedYuan) : "";
+            string cost = result.ChargeYuan.HasValue ? "服务商回报用量（Token）：输入 " + result.InputTokens +
+                "，输出 " + result.OutputTokens + "；本地估算 " + ReplyConsent.Yuan(result.ChargeYuan) : "";
+            if (result.ReservedYuan > 0)
+                cost += (result.ChargeYuan.HasValue ? "；" : "未收到可核实用量，") + "待核预留 " + ReplyConsent.Yuan(result.ReservedYuan);
+            if (cost.Length != 0) cost += "；账单未核销。";
             if (result.Status != ReplyStatus.Success)
                 return Empty(Reason(result.Status) + (result.HttpStatus >= 300 ? " HTTP " + result.HttpStatus + " " : "") + cost);
             if (result.Decision == ReplyDecision.Block) return Empty("已阻断：" + result.Risk + "。" + cost);

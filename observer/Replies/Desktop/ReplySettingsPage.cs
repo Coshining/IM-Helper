@@ -17,6 +17,7 @@ namespace IMHelper.Replies
         private readonly TextBox input = new TextBox(), output = new TextBox(), daily = new TextBox(), monthly = new TextBox();
         internal readonly TextBox ApiKey = new TextBox { UseSystemPasswordChar = true, MaxLength = 4096 };
         private readonly Label budget = Ui.Label("尚未读取本机配置。", 580);
+        internal string BudgetText { get { return budget.Text; } }
         private readonly Label status = Ui.Label("保存仅写入本机。生成建议时仍需逐次核对出机预览。", 580);
         private readonly Button trial = Ui.Button("虚构样例试连");
         private readonly CancellationTokenSource lifetime;
@@ -59,7 +60,7 @@ namespace IMHelper.Replies
                 Ui.Label("每次保存需重新输入密钥。单价单位：元 / 百万 Token。限额至少填一项，填 0 停止新请求。", 580),
                 Row("输入单价", input, "输出单价", output), Row("日限额（元）", daily, "月限额（元）", monthly),
                 Ui.Row(save, trial, clear), status,
-                Ui.Label("按服务商用量和所填单价估算。超时或无用量时保留预估费用。本机限额不替代云端账单。", 580) });
+                Ui.Label("待核预留包括在途、超时或未收到用量的请求，不计入已回报的 Token 数。本机限额不能限制云端实际扣费。", 580) });
             Enabled = Active;
         }
 
@@ -92,7 +93,7 @@ namespace IMHelper.Replies
             try
             {
                 if (invalidate != null) invalidate(scope);
-                LoadSaved();
+                budget.Text = ReplyConsent.Budget(null, store.Usage);
                 status.Text = "已撤销本账号云建议连接，清除本机配置和密钥，保留费用账本。服务商端密钥需另行吊销。";
                 return true;
             }
@@ -125,6 +126,7 @@ namespace IMHelper.Replies
             {
                 var state = store.Read();
                 loaded = state.Settings;
+                budget.Text = ReplyConsent.Budget(loaded, ReplyUsage.Current(state));
                 if (loaded == null) { status.Text = "当前账号尚未配置，请填写后保存。"; return false; }
                 provider.Text = loaded.Provider; region.Text = loaded.Region; model.Text = loaded.Model;
                 endpoint.Text = loaded.Endpoint; retention.Text = loaded.Retention;
@@ -132,13 +134,10 @@ namespace IMHelper.Replies
                 output.Text = loaded.OutputYuanPerMillion.ToString(CultureInfo.InvariantCulture);
                 daily.Text = Convert.ToString(loaded.DailyLimitYuan, CultureInfo.InvariantCulture);
                 monthly.Text = Convert.ToString(loaded.MonthlyLimitYuan, CultureInfo.InvariantCulture);
-                var usage = ReplyUsage.Current(state);
-                budget.Text = ReplyConsent.Budget(loaded, usage) + "\n本月 Token：输入 " + usage.MonthlyInputTokens +
-                    "，输出 " + usage.MonthlyOutputTokens;
                 status.Text = "已读取本机配置，密钥不回显。";
                 return true;
             }
-            catch (Exception) { status.Text = "无法读取本机配置，请核对 Windows 用户和文件权限。"; return false; }
+            catch (Exception) { budget.Text = "费用账本未能读取。"; status.Text = "无法读取本机配置，请核对 Windows 用户和文件权限。"; return false; }
         }
 
         private static decimal? Amount(TextBox field)
@@ -205,6 +204,8 @@ namespace IMHelper.Replies
                 if (plan.Revoked.IsCancellationRequested) { status.Text = "连接已变化，试连结果已丢弃。"; return; }
                 var shown = ReplyDisplay.Show(result);
                 status.Text = shown.First.Length == 0 ? shown.Risk : "试连成功：" + shown.First + "\n" + shown.Basis;
+                try { budget.Text = ReplyConsent.Budget(plan.Settings, store.Usage); }
+                catch (Exception) { budget.Text = "费用账本未能刷新，请重新读取。"; }
             }
             catch (Exception) { if (Active && current == operation) status.Text = "试连失败，请检查配置和本机授权。"; }
             finally { if (Active) trial.Enabled = true; }
