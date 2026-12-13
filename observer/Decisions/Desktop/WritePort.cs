@@ -22,6 +22,7 @@ namespace IMHelper.App
         internal bool W7 { get; set; }
         internal bool DetectsIntervention { get; set; }
         internal bool Continuous { get; set; }
+        internal Verification HostCheck { get; set; }
     }
 
     internal interface IWriteDriver

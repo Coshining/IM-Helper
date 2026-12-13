@@ -1,0 +1,208 @@
+#if IMHELPER_APP
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using IMHelper.Decisions;
+
+namespace IMHelper.App
+{
+    internal sealed partial class DesktopModules
+    {
+        partial void RegisterDecisions()
+        {
+            var adapter = new DesktopAdapter(this);
+            Actions = adapter;
+            Pages.Add("审批与托管", scope => new DecisionPanel(adapter, scope));
+            Observed += turn => adapter.Incoming(turn, () => turn.Verified, null);
+        }
+    }
+
+    internal sealed partial class DesktopAdapter : IDesktopActions, IDecisionFeed
+    {
+        private readonly DesktopModules modules;
+        private readonly string root;
+        private readonly IClock clock;
+        private DecisionEngine engine;
+        private DesktopScope scope;
+        private DesktopTurn current;
+        private WriteContext context;
+        private Action<string> publish;
+        private Func<bool> recheck;
+        private CancellationTokenSource active;
+        private long sequence;
+        private bool submitting;
+        private System.Windows.Forms.Timer timer;
+        private NotifyIcon notification;
+        public int Pending { get; private set; }
+        public int Managed { get; private set; }
+
+        internal DesktopAdapter(DesktopModules modules, string directory = null, IClock clock = null)
+        {
+            this.modules = modules;
+            this.clock = clock ?? new SystemClock();
+            root = directory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "IM-Helper", "Decisions");
+        }
+
+        internal void Open(DesktopScope value)
+        {
+            if (value.Stop.IsCancellationRequested) throw new OperationCanceledException();
+            if (scope == value && engine != null) return;
+            Pause();
+            string path = value.Synthetic ? Path.Combine(root, "demo") : Path.Combine(root, "accounts");
+            engine = new DecisionEngine(path, value.Account, clock);
+            scope = value;
+            if (value.Synthetic)
+            {
+                var previous = engine.Read(value.Contact);
+                sequence = previous == null ? 0 : previous.Target.Round;
+            }
+            engine.Notification += Notify;
+            RefreshCounts();
+            if (Application.MessageLoop)
+            {
+                timer = new System.Windows.Forms.Timer { Interval = 500 };
+                timer.Tick += delegate { Pulse(); };
+                timer.Start();
+            }
+        }
+
+        private static Topic Classify(string message)
+        {
+            string clean = (message ?? "").Trim(' ', '！', '!', '。', '～', '~', '呀', '啊');
+            if (clean == "你好" || clean == "您好" || clean == "早上好") return Topic.Greeting;
+            return clean == "谢谢" || clean == "感谢" ? Topic.Thanks : Topic.None;
+        }
+
+        private WriteContext Synthetic(DesktopTurn turn)
+        {
+            var rows = turn.View.Rows;
+            string whole = String.Join("\n", rows.Reverse().TakeWhile(row => !row.Own).Reverse().Select(row => row.Text));
+            long number = ++sequence;
+            return new WriteContext {
+                Target = new Stamp(turn.Scope.Account, turn.Scope.Contact, number, number, 1, 1, 1, turn.Scope.Group,
+                    turn.Scope.Group ? "虚构成员" : null),
+                Round = new Incoming { WholeRound = whole, ReceivedUtc = clock.UtcNow, Semantic = Risk.Routine,
+                    Origin = rows.Last().Own ? Origin.Self : turn.Baseline ? Origin.Baseline : Origin.Live,
+                    Topic = Classify(whole), PublicGroupSourcesOnly = true },
+                IdentityVerified = true, Authorized = true, DetectsIntervention = true, Continuous = true
+            };
+        }
+
+        private static string Validate(DesktopTurn turn, WriteContext data)
+        {
+            if (turn == null || turn.Stop.IsCancellationRequested || turn.Scope.Stop.IsCancellationRequested ||
+                turn.View == null || turn.View.Rows.Length == 0) return "当前会话已失效或缺少来信";
+            if (turn.Scope.Synthetic) return null;
+            if (!turn.Verified || data == null || !data.IdentityVerified || data.Target == null || data.Round == null)
+                return "请先核验账号和联系人，识别预览不能代发";
+            var key = data.Target;
+            var identity = turn.Identity;
+            if (key.Account != identity.Account || key.Chat != identity.Contact || key.Group != identity.Group ||
+                key.Binding != identity.Binding || key.Round != identity.Round || key.Context != identity.Revision ||
+                key.Speaker != identity.Speaker) return "账号、对象或轮次已变更";
+            if (!data.Authorized || !data.W3 || !data.W4) return "未获写入授权或 W3/W4 未通过";
+            if (key.Group && (!data.W7 || String.IsNullOrWhiteSpace(key.Speaker))) return "群成员未核实或 W7 未通过";
+            return null;
+        }
+
+        private WriteContext Inspect(DesktopTurn turn)
+        {
+            if (turn.Scope.Synthetic) return current == turn ? context : null;
+            if (!turn.Verified || modules.WriteDriver == null) return null;
+            return modules.WriteDriver.Inspect(turn);
+        }
+
+        public string BlockReason(DesktopTurn turn, DesktopAction action)
+        {
+            if (turn == null || !Enum.IsDefined(typeof(DesktopAction), action)) return "没有可用会话";
+            if (action == DesktopAction.TakeOver && turn == current) return null;
+            try
+            {
+                var check = Inspect(turn);
+                string problem = Validate(turn, check);
+                if (problem != null) return problem;
+                if (current != null && current != turn && current.Scope == turn.Scope && current.Generation > turn.Generation)
+                    return "旧会话已失效";
+                if (action == DesktopAction.Manage && check != null && (!check.Continuous || !check.DetectsIntervention))
+                    return "无法持续观察或不能检测人工接管";
+                if (submitting) return "有提交正在核查，请勿重复操作";
+                return null;
+            }
+            catch (Exception) { return "无法核验发送条件"; }
+        }
+
+        public void Incoming(DesktopTurn turn, Func<bool> verify, Action<string> status)
+        {
+            try
+            {
+                if (turn == null || verify == null || !verify() || BlockReason(turn, DesktopAction.TakeOver) != null)
+                {
+                    if (current != null) Invalidate(current);
+                    return;
+                }
+                if (turn == current) { recheck = verify; if (status != null) publish = status; return; }
+                Open(turn.Scope);
+                Cancel();
+                var data = scope.Synthetic ? Synthetic(turn) : Inspect(turn);
+                if (Validate(turn, data) != null) { Pause(); return; }
+                if (turn.Baseline && data.Round.Origin == Origin.Live) data.Round.Origin = Origin.Baseline;
+                current = turn; context = data; recheck = verify; publish = status;
+                active = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop, turn.Stop,
+                    turn.Identity == null ? CancellationToken.None : turn.Identity.Revoked);
+                bool observed = engine.Observe(data.Target, data.Round);
+                RefreshCounts();
+                if (!observed || Managed == 0 || turn.Baseline || data.Round.Origin != Origin.Live) return;
+                if (scope.Group && data.Round.Mention != Mention.DirectVerified) return;
+                if (data.Round.Topic != Classify(data.Round.WholeRound) || data.Round.Topic == Topic.None) return;
+                string text = data.Round.Topic == Topic.Thanks ? "不客气！" : "你好！";
+                engine.Present(data.Target, new Draft { Body = text, Complete = true, Semantic = Risk.Routine,
+                    PublicGroupSourcesOnly = true });
+                Pulse();
+            }
+            catch (Exception) { Pause(); if (status != null) status("会话复核失败，已暂停"); }
+        }
+
+        private void RefreshCounts()
+        {
+            Pending = Items().Length;
+            var state = engine.Read(scope.Contact);
+            Managed = state != null && state.ManagedUntilUtc > clock.UtcNow ? 1 : 0;
+        }
+
+        internal Pending[] Items()
+        {
+            return engine == null || scope.Stop.IsCancellationRequested ? new Pending[0] : engine.Inbox()
+                .Where(item => item.Target.Chat == scope.Contact && item.Target.Group == scope.Group).ToArray();
+        }
+
+        private void Cancel()
+        {
+            var old = active; active = null;
+            if (old != null) { try { old.Cancel(); } finally { old.Dispose(); } }
+        }
+
+        public void Invalidate(DesktopTurn turn)
+        {
+            if (current == null || current != turn) return;
+            Cancel();
+            engine.Interrupt(context.Target, Intervention.Switch);
+            current = null; context = null; publish = null; recheck = null;
+            Managed = 0;
+        }
+
+        public void Pause()
+        {
+            if (timer != null) { timer.Dispose(); timer = null; }
+            if (notification != null) { notification.Dispose(); notification = null; }
+            if (engine != null) { engine.StopAll(IMHelper.Decisions.Pause.Global); engine.Dispose(); engine = null; }
+            scope = null; current = null; context = null; publish = null; recheck = null;
+            Pending = Managed = 0;
+            Cancel();
+        }
+    }
+}
+#endif
