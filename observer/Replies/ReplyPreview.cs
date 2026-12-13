@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Runtime.Serialization;
+using System.Threading;
 
 namespace IMHelper.Replies
 {
@@ -65,6 +66,7 @@ namespace IMHelper.Replies
     {
         internal ReplyPreview() { }
         internal Guid Revision { get; set; }
+        internal CancellationToken Revoked { get; set; }
         internal ReplyEvidence[] Sources { get; set; }
         internal int Used;
         public ReplyStatus Status { get; internal set; }
@@ -94,11 +96,11 @@ namespace IMHelper.Replies
         public ReplyPreview Preview(ReplyContext context)
         {
             ReplyStore.State state;
-            try { state = store.Read(); }
+            try { state = store.ForPreview(); }
             catch (Exception) { return new ReplyPreview { Status = ReplyStatus.StorageError }; }
             if (state.Settings == null) return new ReplyPreview { Status = ReplyStatus.NotConfigured };
             var plan = new ReplyPreview {
-                Revision = state.Revision, Settings = state.Settings, Usage = ReplyUsage.Current(state)
+                Revision = state.Revision, Revoked = state.Revoked, Settings = state.Settings, Usage = ReplyUsage.Current(state)
             };
             try
             {

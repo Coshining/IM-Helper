@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization.Json;
@@ -83,8 +84,10 @@ namespace IMHelper.Replies
             [System.Runtime.Serialization.DataMember] public string Token { get; set; }
             [System.Runtime.Serialization.DataMember] public Guid Revision { get; set; }
             [System.Runtime.Serialization.DataMember] public ReplyUsage Usage { get; set; }
+            internal CancellationToken Revoked { get; set; }
         }
 
+        private static readonly Dictionary<Guid, CancellationTokenSource> Connections = new Dictionary<Guid, CancellationTokenSource>();
         private readonly byte[] entropy;
         private readonly string path;
         private readonly string mutexName;
@@ -100,6 +103,16 @@ namespace IMHelper.Replies
         }
 
         public ReplySettings Settings { get { return Read().Settings; } }
+        public ReplyUsage Usage { get { return ReplyUsage.Current(Read()); } }
+
+        public void ClearConfiguration()
+        {
+            Update(state => {
+                state.Settings = null;
+                state.Token = null;
+                state.Revision = Guid.NewGuid();
+            });
+        }
 
         public void Configure(ReplySettings settings, string apiKey)
         {
@@ -114,10 +127,12 @@ namespace IMHelper.Replies
         }
 
         internal State Read() { return Access(null); }
+        internal State ForPreview() { return Access(null, true); }
         internal void Update(Action<State> change) { Access(change); }
 
-        private State Access(Action<State> change)
+        private State Access(Action<State> change, bool watch = false)
         {
+            CancellationTokenSource previous = null;
             using (var mutex = new Mutex(false, mutexName))
             {
                 try { if (!mutex.WaitOne(3000)) throw new IOException("配置忙"); }
@@ -125,14 +140,40 @@ namespace IMHelper.Replies
                 try
                 {
                     var state = Load();
+                    var revision = state.Revision;
+                    if (watch && state.Settings != null)
+                    {
+                        lock (Connections)
+                        {
+                            CancellationTokenSource source;
+                            if (!Connections.TryGetValue(revision, out source))
+                                Connections.Add(revision, source = new CancellationTokenSource());
+                            state.Revoked = source.Token;
+                        }
+                    }
                     if (change != null)
                     {
                         change(state);
+                        if (state.Revision != revision)
+                        {
+                            lock (Connections)
+                            {
+                                if (Connections.TryGetValue(revision, out previous)) Connections.Remove(revision);
+                            }
+                        }
                         Save(state);
                     }
                     return state;
                 }
-                finally { mutex.ReleaseMutex(); }
+                finally
+                {
+                    mutex.ReleaseMutex();
+                    if (previous != null)
+                    {
+                        try { previous.Cancel(); }
+                        catch (AggregateException) { }
+                    }
+                }
             }
         }
 
@@ -158,7 +199,11 @@ namespace IMHelper.Replies
                 if (File.Exists(path)) File.Replace(temp, path, null);
                 else File.Move(temp, path);
             }
-            finally { Array.Clear(bytes, 0, bytes.Length); }
+            finally
+            {
+                Array.Clear(bytes, 0, bytes.Length);
+                File.Delete(temp);
+            }
         }
     }
 }

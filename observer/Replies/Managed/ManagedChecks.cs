@@ -28,7 +28,8 @@ namespace IMHelper.Replies.Checks
             using (suite.stop)
             using (var owner = new Form())
             {
-                suite.Checks(new ReplyStore(directory, Guid.NewGuid().ToString("N")), owner);
+                var folder = Path.Combine(directory, Guid.NewGuid().ToString("N"));
+                suite.Checks(new ReplyStore(folder, "managed-fixture"), owner, folder);
                 return suite.tests;
             }
         }
@@ -96,7 +97,7 @@ namespace IMHelper.Replies.Checks
             context.Profile = "private-profile";
         }
 
-        private void Checks(ReplyStore store, Form owner)
+        private void Checks(ReplyStore store, Form owner, string folder)
         {
             scope = new DesktopScope("account-mock", "peer-mock", false, false, stop.Token);
             var settings = new ReplySettings { Provider = "mock", Region = "test", Retention = "none", Model = "mock",
@@ -169,6 +170,40 @@ namespace IMHelper.Replies.Checks
             adapter.RevokeManaged();
             Assert(Wait(pending).First == "" && !adapter.IsManagedCurrent(next), "revoked-in-flight");
             delayed.SetResult(new byte[0]);
+            ClearConnection(new ReplyStore(folder, "managed-fixture"), service, settings, folder);
+        }
+
+        private void ClearConnection(ReplyStore store, CloudReplyService service, ReplySettings settings, string folder)
+        {
+            var context = new ReplyContext { Messages = new[] { new ReplyMessage(true, "你好") } };
+            var plan = service.Preview(context);
+            var stale = service.Preview(context);
+            var file = Directory.GetFiles(folder, "*.dat")[0];
+            var other = new ReplyStore(folder, "other-fixture");
+            other.Configure(settings, "other-fake");
+            var otherPlan = new CloudReplyService(other, Post).Preview(context);
+            var before = store.Usage;
+            var count = requests;
+            delayed = new TaskCompletionSource<byte[]>();
+            var pending = service.GenerateAsync(plan, plan.Data, () => true, stop.Token);
+            Assert(SpinWait.SpinUntil(() => Volatile.Read(ref requests) > count, 2000), "clear-dispatched");
+            File.Copy(file, file + ".tmp", true);
+            store.ClearConfiguration();
+            var cleared = Wait(pending);
+            delayed.SetResult(new byte[0]);
+            Assert(cleared.Status == ReplyStatus.Stale && cleared.Candidates.Count == 0, "clear-in-flight");
+            var state = store.Read();
+            Assert(state.Settings == null && state.Token == null && !File.Exists(file + ".tmp"), "cleared");
+            Assert(service.Preview(context).Status == ReplyStatus.NotConfigured && other.Settings != null &&
+                !otherPlan.Revoked.IsCancellationRequested, "account-isolation");
+            Assert(Wait(service.GenerateAsync(stale, stale.Data, () => true, stop.Token)).Status == ReplyStatus.Stale &&
+                requests == count + 1, "stale-after-clear");
+            store.ClearConfiguration();
+            var after = store.Usage;
+            Assert(after.MonthlyInputTokens == before.MonthlyInputTokens && after.MonthlyYuan == before.MonthlyYuan &&
+                after.MonthlyReservedYuan == before.MonthlyReservedYuan + plan.EstimatedYuan, "preserve-ledger");
+            store.Configure(settings, "renewed-fake");
+            Assert(service.Preview(context).Status == ReplyStatus.Ready && store.Usage.MonthlyYuan == after.MonthlyYuan, "renewed");
         }
     }
 }

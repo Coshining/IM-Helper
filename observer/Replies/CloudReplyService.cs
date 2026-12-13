@@ -64,7 +64,13 @@ namespace IMHelper.Replies
             return Task.Run(async () => {
                 var clock = Stopwatch.StartNew();
                 ReplyResult result;
-                try { result = await ExecuteAsync(preview, approved, isCurrent, cancellation).ConfigureAwait(false); }
+                try
+                {
+                    var revoked = preview == null ? CancellationToken.None : preview.Revoked;
+                    using (var pending = CancellationTokenSource.CreateLinkedTokenSource(cancellation, revoked))
+                        result = await ExecuteAsync(preview, approved, isCurrent, pending.Token).ConfigureAwait(false);
+                    if (revoked.IsCancellationRequested) result = result.Suppress(ReplyStatus.Stale);
+                }
                 catch (Exception) { result = new ReplyResult(ReplyStatus.StorageError); }
                 WriteStatus(result, clock.ElapsedMilliseconds);
                 return result;
