@@ -22,6 +22,11 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using IMHelper.Memory;
+#if IMHELPER_APP
+using System.Threading;
+using IMHelper.App;
+using IMHelper.Replies;
+#endif
 
 static class MemoryChecks
 {
@@ -214,6 +219,45 @@ static class MemoryChecks
         }
     }
 
+#if IMHELPER_APP
+    static void Desktop(string path)
+    {
+        using (var stop = new CancellationTokenSource())
+        {
+            var scope = new DesktopScope("a","c",false,false,stop.Token);
+            var bridge = new MemoryBridge(path);
+            var view = new Snapshot("合成",new Bubble(false,"方式"),new Bubble(false,"方式"));
+            var turn = new DesktopTurn(scope,IntPtr.Zero,1,view,stop.Token,true);
+            bridge.Observe(turn);
+            turn.Identity = new VerifiedIdentity("test","a","c",false,null,1,1,1,stop.Token,()=>true);
+            bridge.Observe(turn);
+            Check(!Directory.Exists(path),"no implicit enrollment");
+            using (var record = new DesktopArchive(path,scope,"test","合成",true))
+                record.Service.Consent(record.Chat,true,false);
+            bridge.Observe(turn);
+            bridge.Observe(turn);
+            using (var record = new DesktopArchive(path,scope,"test","合成",false))
+            {
+                var rows = record.Service.ReadHistory(record.Chat).Messages;
+                Check(rows.Length == 2,"dual replay");
+                var item = record.Service.Remember(record.Chat,MemoryKind.Fact,"方式","文字",new[]{rows[0].Id});
+                record.Service.SetReview(record.Chat,item,Review.Confirmed);
+                record.Service.Remember(record.Chat,MemoryKind.Note,"方式","保密");
+            }
+            var context = new ReplyContext();
+            bridge.Supply(turn,context);
+            Check(context.Profile == null,"no profile permission");
+            using (var record = new DesktopArchive(path,scope,"test","合成",false))
+                record.Service.Consent(record.Chat,false,true);
+            bridge.Supply(turn,context);
+            Check(context.Profile.Contains("文字") && !context.Profile.Contains("保密"),"approved only");
+            stop.Cancel();
+            context.Profile = null;
+            bridge.Supply(turn,context);
+            Check(context.Profile == null,"stopped");
+        }
+    }
+#endif
     static int Main(string[] args)
     {
         try
@@ -225,6 +269,9 @@ static class MemoryChecks
             Timeline(args[0]);
             Profile(args[0]);
             NativeReplay(args[0]);
+#if IMHELPER_APP
+            Desktop(Path.Combine(args[0],"desktop"));
+#endif
             Console.WriteLine(count);
             return 0;
         }
@@ -255,7 +302,7 @@ try {
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     & $compiler /nologo /codepage:65001 /langversion:5 /platform:x64 /warnaserror "/out:$exe" @files
     if ($LASTEXITCODE) { throw 'Memory build failed' }
-    $data = Join-Path $bin ([Guid]::NewGuid().ToString('N'))
+    $data = Join-Path $bin ([Guid]::NewGuid().ToString('N').Substring(0,16))
     $result = & $exe $data
     if ($LASTEXITCODE) { throw ($result -join "`n") }
     Write-Count 'pass' ([int]$result)

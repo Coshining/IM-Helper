@@ -33,10 +33,20 @@ namespace IMHelper.Memory
         readonly FileStream owner;
         readonly DataContractSerializer codec = new DataContractSerializer(typeof(Archive));
 
-        internal Vault(string root)
+        static string UserDirectory(string root)
         {
             using (var user = WindowsIdentity.GetCurrent())
-                directory = Path.Combine(Path.GetFullPath(Require.Text(root)), user.User.Value);
+                return Path.Combine(Path.GetFullPath(Require.Text(root)), user.User.Value);
+        }
+
+        internal static bool Exists(string root, string key)
+        {
+            return File.Exists(Path.Combine(UserDirectory(root), key + ".imh"));
+        }
+
+        internal Vault(string root)
+        {
+            directory = UserDirectory(root);
             Directory.CreateDirectory(directory);
             owner = File.Open(Path.Combine(directory, "memory.lock"), FileMode.OpenOrCreate,
                               FileAccess.ReadWrite, FileShare.None);

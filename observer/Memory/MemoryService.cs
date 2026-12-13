@@ -30,11 +30,14 @@ namespace IMHelper.Memory
         bool persistent, disposed;
 
         public MemoryService(string directory, bool enablePersistence = false, Func<DateTimeOffset> utcNow = null)
+            : this(directory, enablePersistence, utcNow, true) { }
+
+        internal MemoryService(string directory, bool enablePersistence, Func<DateTimeOffset> utcNow, bool sweep)
         {
             clock = utcNow ?? (() => DateTimeOffset.UtcNow);
             vault = new Vault(directory);
             persistent = enablePersistence;
-            try { SweepExpired(); }
+            try { if (sweep) SweepExpired(); }
             catch { vault.Dispose(); throw; }
         }
 

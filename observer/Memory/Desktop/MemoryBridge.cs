@@ -1,0 +1,82 @@
+#if IMHELPER_APP
+using System;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Security.Cryptography;
+using IMHelper.App;
+using IMHelper.Replies;
+
+namespace IMHelper.Memory
+{
+    internal sealed class MemoryBridge
+    {
+        internal readonly string Root;
+        internal MemoryBridge(string root) { Root = root; }
+
+        internal void Observe(DesktopTurn turn)
+        {
+            WithConsent(turn, false, delegate(DesktopArchive archive)
+            {
+                var rows = turn.View.Rows;
+                var observations = rows.Select((bubble, index) => new Observation(
+                    bubble.Own ? Direction.Own : Direction.Peer, bubble.Text,
+                    turn.Scope.Group && !bubble.Own && index == rows.Length - 1 ? turn.Identity.Speaker : null)).ToArray();
+                if (!turn.Verified) return;
+                archive.Service.Merge(archive.Chat, turn.Baseline ? Capture.Baseline : Capture.Live, true, observations);
+            });
+        }
+
+        internal void Supply(DesktopTurn turn, ReplyContext context)
+        {
+            WithConsent(turn, true, delegate(DesktopArchive archive)
+            {
+                var last = turn.View.Rows.Last();
+                if (last.Own) return;
+                var state = archive.Service.Context(archive.Chat, last.Text);
+                if (state.HasGap) return;
+                var lines = state.Issues.Concat(state.Relevant).Where(item => item.Kind != MemoryKind.Note &&
+                    item.Review != Review.Unconfirmed && (!turn.Scope.Group || item.Speaker == turn.Identity.Speaker))
+                    .Select(item => Label(item.Kind) + " · " + item.Topic + "：" + item.Content);
+                string value = String.Join("\n", lines);
+                if (value.Length == 0 || !turn.Verified || !archive.Service.IsCurrent(archive.Chat, state.Revision)) return;
+                var profile = String.IsNullOrEmpty(context.Profile) ? value : context.Profile + "\n" + value;
+                if (profile.Length <= 4096) context.Profile = profile;
+            });
+        }
+
+        internal static string Label(MemoryKind kind)
+        {
+            switch (kind)
+            {
+                case MemoryKind.Fact: return "明确事实";
+                case MemoryKind.Inference: return "推测（非承诺）";
+                case MemoryKind.OpenIssue: return "未决事项";
+                default: return "私人备注";
+            }
+        }
+
+        void WithConsent(DesktopTurn turn, bool profile, Action<DesktopArchive> operation)
+        {
+            if (!turn.Verified || turn.View == null || String.IsNullOrWhiteSpace(turn.View.Title) ||
+                turn.View.Rows == null || turn.View.Rows.Length == 0 || !turn.Scope.Stop.CanBeCanceled ||
+                turn.View.Rows.Any(row => row == null || String.IsNullOrWhiteSpace(row.Text)) ||
+                (turn.Scope.Group && String.IsNullOrWhiteSpace(turn.Identity.Speaker))) return;
+            try
+            {
+                using (var archive = new DesktopArchive(Root, turn.Scope, turn.Identity.Plugin, turn.View.Title, false))
+                {
+                    if (archive.Chat == null || !archive.Service.Allowed(archive.Chat, profile) || !turn.Verified) return;
+                    operation(archive);
+                }
+            }
+            catch (Exception error)
+            {
+                if (!(error is IOException || error is UnauthorizedAccessException || error is SerializationException ||
+                      error is CryptographicException || error is ArgumentException)) throw;
+                Audit.Write("memory_unavailable type=" + error.GetType().Name);
+            }
+        }
+    }
+}
+#endif
