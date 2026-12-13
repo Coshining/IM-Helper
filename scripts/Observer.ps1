@@ -3,7 +3,8 @@
 param(
     [ValidateSet('Start','Stop','Build','Test','Discover','Sample','LiveCheck','Status')][string]$Action = 'Start',
     [ValidateSet('Demo','Assistant','Weixin','PairCheck')][string]$Mode = 'Demo',
-    [switch]$AllowVisibleChats
+    [switch]$AllowVisibleChats,
+    [ValidatePattern('^[0-9a-fA-F]{7,40}$')][string]$Revision
 )
 
 Set-StrictMode -Version Latest
@@ -34,14 +35,39 @@ function Build-Observer {
     }
     $refs += @('System.Security','System.Runtime.Serialization','System.IO.Compression',
         'System.IO.Compression.FileSystem','System.Xml.Linq','System.Net.Http') | ForEach-Object { "/r:$_.dll" }
-    $sources = @(Get-ChildItem -Path 'observer' -Filter '*.cs' -Recurse -File | ForEach-Object FullName)
-    & "$framework/csc.exe" /nologo /define:IMHELPER_APP /langversion:5 /codepage:65001 /target:winexe /platform:x64 /warnaserror "/out:$exe" @refs @sources
+    $tree = $root
+    $output = $exe
+    if ($Revision) {
+        $commit = & git rev-parse --verify "$Revision^{commit}"
+        if ($LASTEXITCODE -or $commit -notmatch '^[a-f0-9]{40}$') { throw 'Invalid revision' }
+        $tree = Join-Path $bin ([Guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($tree)
+        $zip = Join-Path $tree 'observer.zip'
+        & git archive --format=zip "--output=$zip" $commit -- observer
+        if ($LASTEXITCODE) { throw 'Archive failed' }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tree)
+        $output = Join-Path $tree 'Observer.exe'
+        Write-State "fixed=$commit"
+    } else { Write-State 'source=worktree' }
+    $sources = @(Get-ChildItem -Path (Join-Path $tree 'observer') -Filter '*.cs' -Recurse -File | ForEach-Object FullName)
+    $response = Join-Path $tree 'sources.rsp'
+    if (!$Revision) { $response = Join-Path $bin 'sources.rsp' }
+    [IO.File]::WriteAllLines($response, [string[]]@($sources | ForEach-Object { '"' + $_ + '"' }), [Text.Encoding]::UTF8)
+    $diagnostics = @(& "$framework/csc.exe" /nologo /define:IMHELPER_APP /langversion:5 /codepage:65001 /target:winexe /platform:x64 /warnaserror /warnaserror-:0649 "/out:$output" @refs "@$response")
+    foreach ($line in $diagnostics) {
+        if ($line -match '^.*(observer[\\/][a-zA-Z0-9_.\\/-]+\.cs\(\d+,\d+\)).*?\b(CS\d{4})\b') {
+            Write-State "compiler=$($Matches[2]) source=$($Matches[1])"
+        } elseif ($line -match '\b(CS\d{4})\b') { Write-State "compiler=$($Matches[1])" }
+    }
+    Write-Output $diagnostics
     if ($LASTEXITCODE) { throw 'Observer build failed' }
 }
 
 Push-Location $root
 try {
     Write-State 'request'
+    if ($Revision -and $Action -ne 'Build') { throw 'Revision supports only Build' }
     $running = @(Get-Process -Name Observer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
     if ($Action -eq 'Status') { Write-State "running=$($running.Count) readers=$(Get-ReaderCount)"; return }
     if ($Action -eq 'Stop') {
