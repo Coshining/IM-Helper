@@ -21,6 +21,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using IMHelper.Memory;
 
 static class MemoryChecks
 {
@@ -31,6 +32,54 @@ static class MemoryChecks
         count++;
     }
 
+    static readonly ChatScope direct = new ChatScope("demo", "account-a", ChatKind.Direct);
+    static readonly WindowRef first = new WindowRef("instance", "batch", 1);
+    static readonly WindowRef second = new WindowRef("instance", "batch", 2);
+    static void Reject(Action action, string label)
+    {
+        try { action(); }
+        catch (InvalidOperationException) { Check(true, label); return; }
+        throw new Exception(label);
+    }
+
+    static void Identity(string path)
+    {
+        string key;
+        using (var service = new MemoryService(path, true))
+        {
+            var one = service.Bind(first, direct, "同名");
+            var two = service.Bind(second, direct, "同名", "id-1", true);
+            Check(one.NeedsConfirmation && two.NeedsConfirmation && one.Key != two.Key, "temporary");
+            Reject(() => service.ExportEncrypted(one), "no transient export");
+            Check(!Directory.GetFiles(path,"*.imh",SearchOption.AllDirectories).Any(), "no writes");
+            var confirmed = service.Confirm(one, "id-1");
+            key = confirmed.Key;
+            var other = service.Confirm(two, "id-2");
+            Check(!service.IsCurrent(one) && key != other.Key, "same name");
+            Reject(() => service.Confirm(one,"id-2"), "late confirm");
+            var account = service.Bind(new WindowRef("new", "new", 2), new ChatScope("demo","b",ChatKind.Direct),"同名","id-1");
+            Check(!service.IsCurrent(other) && account.Key != key, "reuse and accounts");
+            var group = service.Bind(second, new ChatScope("demo","account-a",ChatKind.Group),"同名","id-1");
+            Check(group.Key != key, "group key");
+            service.Delete(group);
+            var bytes = service.ExportEncrypted(confirmed);
+            Check(!Encoding.UTF8.GetString(bytes).Contains("同名") && !Encoding.Unicode.GetString(bytes).Contains("同名"), "encrypted");
+            service.SetPersistence(false);
+            Check(!service.IsCurrent(confirmed) && !service.Bind(first,direct,"同名","id-1").Persistent, "disable");
+        }
+        using (var service = new MemoryService(path, true))
+        {
+            var pending = service.Bind(first, direct, "改名", "id-1");
+            Check(pending.NeedsConfirmation && !pending.Persistent, "rename");
+            var renamed = service.Confirm(pending,"id-1");
+            var other = service.Bind(second,direct,"改名","id-1");
+            Check(renamed.Key == key && other.Key == key, "restart");
+            service.Delete(renamed);
+            Check(!service.IsCurrent(other) && !Directory.GetFiles(path,key+".imh",SearchOption.AllDirectories).Any(), "erase");
+            Reject(() => service.ExportEncrypted(other), "stale export");
+        }
+    }
+
     static int Main(string[] args)
     {
         try
@@ -38,6 +87,7 @@ static class MemoryChecks
             byte[] sample = Encoding.UTF8.GetBytes("合成样本");
             byte[] encrypted = ProtectedData.Protect(sample, null, DataProtectionScope.CurrentUser);
             Check(ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser).SequenceEqual(sample), "DPAPI");
+            Identity(args[0]);
             Console.WriteLine(count);
             return 0;
         }
