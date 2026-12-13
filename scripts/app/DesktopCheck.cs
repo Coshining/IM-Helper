@@ -37,6 +37,7 @@ internal static class DesktopCheck
                     CheckRestricted();
                     CheckDiagnostics();
                     CheckPositions();
+                    DesktopHost.CheckPrivacy(stop);
                     VerifyHost(stop);
                 }
                 catch (Exception error) { failure = error; }

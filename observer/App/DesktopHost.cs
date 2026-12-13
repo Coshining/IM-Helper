@@ -247,7 +247,7 @@ namespace IMHelper.App
                 Console.AssistantOnly && active == null ? (modules.WriteDriver == null ? "未接入微信驱动" : "微信已注册 · 身份未认证，禁止发送") :
                 observer == null ? "本地工具 · 不观察" : active == null ? "等待可核对的会话" : "观察中 · 1 个会话";
             string text = state + "  |  托管 " + managed + "  ·  待办 " + pending;
-            if (scope != null) Console.Status.Text = text;
+            if (scope != null) Console.Status.Text = privacyNotice ?? text;
             if (tray != null && tray.Text != text) tray.Text = text;
         }
 
@@ -269,6 +269,7 @@ namespace IMHelper.App
 
         private void Pause()
         {
+            privacyNotice = null;
             picker.Dispose();
             if (frozen != null) { frozen.Dispose(); frozen = null; }
             selection = null;

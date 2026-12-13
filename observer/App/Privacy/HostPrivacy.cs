@@ -14,6 +14,7 @@ namespace IMHelper.App
         private PrivacyCoordinator privacy;
         private DateTime privacyDue;
         private bool processingPrivacy, privacyFailed, releaseFailed, quitPending;
+        private string privacyNotice;
         private const string PrivacyName = "隐私清理";
         private Func<IWin32Window, string, bool> askPrivacy = (owner, message) =>
             MessageBox.Show(owner, message, "确认撤权并清理？", MessageBoxButtons.YesNo,
@@ -187,7 +188,7 @@ namespace IMHelper.App
         {
             if (processingPrivacy || scope != value) return;
             if (!CurrentProof(value, plugin, verify))
-            { Console.Status.Text = "无法复核精确归属，未清理。请核对档案或查询已有票据。"; return; }
+            { Console.Status.Text = privacyNotice = "无法复核精确归属，未清理。请核对档案或查询已有票据。"; return; }
             processingPrivacy = true;
             try
             {
@@ -199,7 +200,7 @@ namespace IMHelper.App
                 if (!yes)
                 {
                     try { privacy.ConfirmCleanup(draft.Id, target, false); }
-                    catch (OperationCanceledException) { Console.Status.Text = "已取消或凭证失效，未清理。"; }
+                    catch (OperationCanceledException) { Console.Status.Text = privacyNotice = "已取消或凭证失效，未清理。"; }
                     return;
                 }
                 Pause();
