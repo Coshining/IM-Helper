@@ -45,15 +45,30 @@ namespace IMHelper.App
         private readonly bool testing;
         private bool disposed;
         internal readonly TabControl Tabs = new TabControl { Dock = DockStyle.Fill };
+        internal DesktopTurn Selected
+        {
+            get
+            {
+                var item = windows.Values.FirstOrDefault(value => value.Page == Tabs.SelectedTab);
+                return item == null ? null : item.Pane.Current;
+            }
+        }
+        internal bool Current(DesktopTurn turn)
+        {
+            Workspace item;
+            return turn != null && turn == Selected && windows.TryGetValue(turn.Window, out item) &&
+                item.Frame != null && item.Frame.Identity == turn.Identity && Valid(item.Frame);
+        }
+        internal IEnumerable<IntPtr> Handles { get { return windows.Keys; } }
         internal int Count { get { return windows.Count; } }
         internal Workspace this[IntPtr handle] { get { return windows[handle]; } }
 
         internal WindowWorkspaces(ConsoleWindow console, DesktopModules modules, IDesktopWindowSource source,
-            DesktopScope scope, bool testing, Func<bool> enabled, Action pause)
+            DesktopScope scope, bool testing, Func<bool> enabled, Action pause, Control surface = null)
         {
             this.console = console; this.modules = modules; this.source = source; this.scope = scope;
             this.testing = testing; this.enabled = enabled; this.pause = pause;
-            console.Session.Controls.Add(Tabs); Tabs.BringToFront();
+            (surface ?? console.Session).Controls.Add(Tabs); Tabs.BringToFront();
         }
 
         private bool Valid(ObservedChat frame)

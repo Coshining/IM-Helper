@@ -9,7 +9,7 @@ namespace IMHelper.App
 {
     internal sealed partial class DesktopHost
     {
-        private sealed class ThreeWindows : IDesktopWindowSource, IDesktopReplies, ILocalDesktopSuggestions
+        private sealed class ThreeWindows : IParallelWindowSource, IDesktopReplies, ILocalDesktopSuggestions
         {
             internal DesktopScope Scope;
             internal IntPtr Disabled;
@@ -21,6 +21,12 @@ namespace IMHelper.App
             public bool Recheck(ObservedChat frame) { return !Closed && Windows.Contains(frame); }
             public void Dispose() { Closed = true; }
             public void DisableWindow(IntPtr handle) { Disabled = handle; }
+            public IDesktopWindowSource OpenRange(DesktopScope value)
+            {
+                var other = new ThreeWindows { Scope = value };
+                other.Windows = new[] { other.Frame(4, 1, true) };
+                return other;
+            }
 
             internal ObservedChat Frame(int window, int number, bool baseline)
             {
@@ -56,6 +62,19 @@ namespace IMHelper.App
                 AssertPrivacy(windows != null && windows.Count == 3 && host.Pane.Current == null, "three");
                 var first = windows[new IntPtr(1)]; var second = windows[new IntPtr(2)]; var third = windows[new IntPtr(3)];
                 first.Pane.Body.Text = "草稿甲"; second.Pane.Body.Text = "草稿乙";
+                console.Tabs.SelectedTab = console.Tabs.TabPages.Cast<TabPage>().Single(tab => tab.Text == "添加观察范围");
+                var form = console.Tabs.SelectedTab.Controls[0];
+                var fields = form.Controls[1].Controls.OfType<TextBox>().ToArray();
+                fields[0].Text = "other"; fields[1].Text = "another";
+                var add = form.Controls.OfType<Button>().Single();
+                add.PerformClick(); AssertPrivacy(host.ranges.Count == 0, "range-consent");
+                form.Controls.OfType<CheckBox>().Single().Checked = true; add.PerformClick();
+                var extra = host.ranges.Single();
+                AssertPrivacy(host.WindowCount == 4 && extra.Workspaces.Selected.Scope.Account == "other", "range-open");
+                extra.Disable.PerformClick(); host.Poll();
+                AssertPrivacy(host.WindowCount == 3 && extra.Scope.Stop.IsCancellationRequested &&
+                    !source.Scope.Stop.IsCancellationRequested && first.Pane.Body.Text == "草稿甲", "range-stop");
+                console.Tabs.SelectedTab = console.Session;
                 windows.Tabs.SelectedTab = third.Page;
                 third.Disable.PerformClick(); host.Poll();
                 AssertPrivacy(source.Disabled == new IntPtr(3) && windows.Count == 2 && third.Pane.IsDisposed &&

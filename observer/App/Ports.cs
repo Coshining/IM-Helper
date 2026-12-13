@@ -146,6 +146,11 @@ namespace IMHelper.App
         void DisableWindow(IntPtr window);
     }
 
+    internal interface IParallelWindowSource : IDesktopWindowSource
+    {
+        IDesktopWindowSource OpenRange(DesktopScope scope);
+    }
+
     internal interface ILocalDesktopSuggestions
     {
         Task<Suggestions> PreviewLocalAsync(DesktopTurn turn, string tone);

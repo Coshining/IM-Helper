@@ -135,7 +135,9 @@ namespace IMHelper.App
 
         private bool Live(DesktopScope value, DesktopTurn turn)
         {
-            return scope == value && turn != null && turn.Scope == value && Pane.Current == turn && turn.Verified &&
+            if (scope != value || turn == null || turn.Scope != value || !turn.Verified) return false;
+            if (workspaces != null) return workspaces.Current(turn);
+            return Pane.Current == turn &&
                 observer != null && active != null && active.Identity == turn.Identity && active.Generation == turn.Generation &&
                 active.Window == turn.Window && observer.Current == active && observer.Recheck(active);
         }
@@ -145,7 +147,7 @@ namespace IMHelper.App
             if (!DiagnosticPage.Allowed(value) || value != scope) throw new InvalidOperationException();
             var page = new PrivacyPage(value);
             page.Request.Click += delegate {
-                var turn = Pane.Current;
+                var turn = workspaces == null ? Pane.Current : workspaces.Selected;
                 RequestPrivacy(value, value.VerifiedPlugin, () => Live(value, turn), page.Kind.SelectedIndex);
             };
             page.Query.Click += delegate { QueryPrivacy(value, page, false); };
@@ -179,7 +181,7 @@ namespace IMHelper.App
         {
             try
             {
-                return !exiting && !quitPending && !locked && !stop.WaitOne(0) && scope == value &&
+                return ranges.Count == 0 && !exiting && !quitPending && !locked && !stop.WaitOne(0) && scope == value &&
                     DiagnosticPage.Allowed(value) && value.CanAccess(plugin) && verify() && scope == value &&
                     !value.Stop.IsCancellationRequested;
             }
@@ -189,6 +191,7 @@ namespace IMHelper.App
         private async void RequestPrivacy(DesktopScope value, string plugin, Func<bool> verify, int kind)
         {
             if (processingPrivacy || scope != value) return;
+            if (ranges.Count != 0) { Console.Status.Text = privacyNotice = "请先停用附加范围，再申请清理。"; return; }
             if (!CurrentProof(value, plugin, verify))
             { Console.Status.Text = privacyNotice = "无法复核精确归属，未清理。请核对档案或查询已有票据。"; return; }
             processingPrivacy = true;
