@@ -56,6 +56,23 @@ internal static partial class Check
         order.Accept(new Stamp { instance = order.Instance, sequence = 3 });
         Require(order.Recovery, "06 stamp.gap");
         Console.WriteLine("06 拒绝不兼容版本、摘要变更、越界路径和权限升级；事件去重、跳序恢复通过");
+        var index = folder + "-index";
+        var catalog = new Catalog(index, "A");
+        var template = new Package("sdk/template");
+        catalog.Install(template);
+        File.WriteAllText(manifest, config);
+        var next = new Package(folder, true);
+        catalog.Install(next);
+        catalog = new Catalog(index, "A");
+        Require(catalog.Load(next.Id, false).Digest == next.Digest && catalog.Load(next.Id, true).Digest == template.Digest, "07 rollback");
+        Require(!new Catalog(index, "B").Ids.Any(), "07 account");
+        catalog.Install(template);
+        Require(catalog.Load(next.Id, false).Digest == template.Digest, "07 restore");
+        catalog.Remove(next.Id);
+        Require(!new Catalog(index, "A").Ids.Any() && File.Exists(manifest), "07 uninstall");
+        File.Delete(Path.Combine(index, Package.Hash(Codec.Utf8.GetBytes("A")) + ".dat"));
+        Directory.Delete(index);
+        Console.WriteLine("07 本机加密登记、隔离、回退、卸载保留源包通过");
         foreach (var name in new[] { "Probe.exe", Package.Manifest, "compatibility.txt", "samples.toml" })
             File.Delete(Path.Combine(folder, name));
         Directory.Delete(folder);
