@@ -26,7 +26,7 @@ function Build-Observer {
         '/r:' + (Join-Path $framework "WPF/$_.dll")
     }
     $sources = @(Get-ChildItem -Path 'observer' -Filter '*.cs' -Recurse -File | ForEach-Object FullName)
-    & "$framework/csc.exe" /nologo /target:winexe /platform:x64 /warnaserror "/out:$exe" @refs @sources
+    & "$framework/csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /warnaserror "/out:$exe" @refs @sources
     if ($LASTEXITCODE) { throw 'Observer build failed' }
 }
 
