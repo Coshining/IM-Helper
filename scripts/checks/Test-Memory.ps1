@@ -26,6 +26,13 @@ using IMHelper.Memory;
 using System.Threading;
 using IMHelper.App;
 using IMHelper.Replies;
+namespace IMHelper.App
+{
+    internal sealed partial class DesktopModules
+    {
+        internal DesktopModules(MemoryBridge bridge) { WireMemory(bridge); }
+    }
+}
 #endif
 
 static class MemoryChecks
@@ -226,16 +233,18 @@ static class MemoryChecks
         {
             var scope = new DesktopScope("a","c",false,false,stop.Token);
             var bridge = new MemoryBridge(path);
+            var app = new DesktopModules(bridge);
+            Check(app.Pages.ContainsKey("记忆与画像") && app.ContextSources.Count == 1,"registered");
             var view = new Snapshot("合成",new Bubble(false,"方式"),new Bubble(false,"方式"));
             var turn = new DesktopTurn(scope,IntPtr.Zero,1,view,stop.Token,true);
-            bridge.Observe(turn);
+            app.Publish(turn);
             turn.Identity = new VerifiedIdentity("test","a","c",false,null,1,1,1,stop.Token,()=>true);
-            bridge.Observe(turn);
+            app.Publish(turn);
             Check(!Directory.Exists(path),"no implicit enrollment");
             using (var record = new DesktopArchive(path,scope,"test","合成",true))
                 record.Service.Consent(record.Chat,true,false);
-            bridge.Observe(turn);
-            bridge.Observe(turn);
+            app.Publish(turn);
+            app.Publish(turn);
             using (var record = new DesktopArchive(path,scope,"test","合成",false))
             {
                 var rows = record.Service.ReadHistory(record.Chat).Messages;
@@ -245,12 +254,26 @@ static class MemoryChecks
                 record.Service.Remember(record.Chat,MemoryKind.Note,"方式","保密");
             }
             var context = new ReplyContext();
-            bridge.Supply(turn,context);
+            app.Enrich(turn,context);
             Check(context.Profile == null,"no profile permission");
             using (var record = new DesktopArchive(path,scope,"test","合成",false))
                 record.Service.Consent(record.Chat,false,true);
-            bridge.Supply(turn,context);
+            app.Enrich(turn,context);
             Check(context.Profile.Contains("文字") && !context.Profile.Contains("保密"),"approved only");
+            var renamed = new DesktopTurn(scope,IntPtr.Zero,2,new Snapshot("改名",view.Rows),stop.Token,true);
+            renamed.Identity = turn.Identity;
+            context.Profile = null;
+            app.Enrich(renamed,context);
+            Check(context.Profile == null,"rename blocks");
+            turn.Identity = null;
+            bridge.Supply(turn,context);
+            Check(context.Profile == null,"no unverified context");
+            turn.Identity = renamed.Identity;
+            using (var record = new DesktopArchive(path,scope,"test","合成",false))
+                record.Service.Delete(record.Chat);
+            app.Publish(turn);
+            app.Enrich(turn,context);
+            Check(context.Profile == null && !Directory.GetFiles(path,"*.imh",SearchOption.AllDirectories).Any(),"delete persists");
             stop.Cancel();
             context.Profile = null;
             bridge.Supply(turn,context);
