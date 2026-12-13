@@ -38,6 +38,7 @@ namespace IMHelper.App
         internal readonly ComboBox Mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 250 };
         internal readonly TextBox Account = new TextBox { Width = 180, MaxLength = 64, AccessibleName = "本机账号档案" };
         internal readonly TextBox Contact = new TextBox { Width = 180, MaxLength = 64, AccessibleName = "会话范围" };
+        internal readonly TextBox WindowId = new TextBox { Width = 180, MaxLength = 18, AccessibleName = "目标句柄" };
         internal readonly CheckBox Group = new CheckBox { Text = "群聊", AutoSize = true };
         internal readonly CheckBox Consent = new CheckBox { Text = "已核对平台许可，允许本次本机识别", AutoSize = true };
         internal readonly Button Start = Ui.Button("启用所选范围", true);
@@ -49,6 +50,7 @@ namespace IMHelper.App
         internal readonly Label Hint = Ui.Label("", 610);
         internal readonly TabControl Tabs = new TabControl { Dock = DockStyle.Fill };
         internal readonly TabPage Session = new TabPage("会话演练") { BackColor = Color.White };
+        internal bool AssistantOnly { get { return Mode.SelectedIndex >= 2 && Mode.Text.StartsWith("普通微信", StringComparison.Ordinal); } }
         private readonly FlowLayoutPanel settings = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true,
             FlowDirection = FlowDirection.TopDown, Padding = new Padding(22), WrapContents = false };
         private readonly DesktopModules modules;
@@ -76,10 +78,13 @@ namespace IMHelper.App
             title.Font = new Font(Font.FontFamily, 16, FontStyle.Bold);
             settings.Controls.AddRange(new Control[] { title, Mode, Hint,
                 Ui.Row(Ui.Label("本机账号档案", 110), Account, Ui.Label("会话范围", 100), Contact, Group),
+                Ui.Row(Ui.Label("微信目标句柄（十进制或 0x）", 240), WindowId),
                 Consent, Start, Ui.Label("普通微信实机待验证：W1 窗口、W2 识别、W3 发送、W4 托管、W5 动态、W6 未读、W7 群聊。", 600), Ui.Label("隐私与费用", 600),
                 Ui.Label("启用范围不授予云处理、画像、发送、托管、训练或动态访问权限。工具操作需另行授权。\n暂停将清空侧栏并关闭工具页；已执行操作和已启动的云任务不会自动撤回。", 600),
                 Ui.Label("关闭窗口仅隐藏到托盘，观察不会停止。如需停止，请点“全部暂停”或“退出”。", 600) });
             Mode.SelectedIndex = 0;
+            foreach (var field in new[] { Account, Contact, WindowId }) field.TextChanged += delegate { Consent.Checked = false; };
+            Group.CheckedChanged += delegate { Consent.Checked = false; };
             var demoTools = Ui.Row(Next, Switch); demoTools.Dock = DockStyle.Top;
             Session.Controls.Add(demoTools);
             Tabs.SelectedIndexChanged += delegate { LoadPage(); };
@@ -88,8 +93,16 @@ namespace IMHelper.App
         private void SetMode()
         {
             Consent.Checked = false;
+            WindowId.Clear(); WindowId.Enabled = AssistantOnly;
             Consent.Visible = Mode.SelectedIndex >= 2;
             Account.Enabled = Contact.Enabled = Group.Enabled = Mode.SelectedIndex != 0;
+            if (AssistantOnly)
+            {
+                Consent.Text = "仅允许核对已打开的前台文件传输助手独立窗，不授权发送";
+                Hint.Text = "请填写本机账号档案，会话范围必须为“文件传输助手”。不查找、不打开、不切换聊天。\n写驱动已注册不代表已认证；缺少账号、对象或末尾方向证据时不读消息、不提交。";
+                return;
+            }
+            Consent.Text = "已核对平台许可，允许本次本机识别";
             Hint.Text = Mode.SelectedIndex == 0 ? "仅用内置样例，复制写入模拟缓冲区，不访问微信、网络或系统剪贴板。" :
                 Mode.SelectedIndex == 1 ? "填写本地档案及联系人或群的唯一编号。启用后打开对应工具页。" :
                 "允许所选插件在本机观察指定范围内的可见聊天。未读发现需要另行授权。\n窗口标题不代表身份；身份未核验时仅本机预览，不入库、不出机。";

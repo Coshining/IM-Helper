@@ -116,14 +116,28 @@ namespace IMHelper.App
             { Console.Status.Text = "请填写本机账号档案及会话范围。"; return; }
             if (mode >= 2 && !Console.Consent.Checked)
             { Console.Status.Text = "未授权本次观察，插件未启动。"; return; }
+            var handle = Console.AssistantOnly ? AssistantTarget.Parse(Console.WindowId.Text) : IntPtr.Zero;
+            if (Console.AssistantOnly && (contact != "文件传输助手" || Console.Group.Checked || handle == IntPtr.Zero))
+            {
+                Console.Consent.Checked = false;
+                Console.Status.Text = "未启动：必须指定已打开的前台文件传输助手独立窗句柄。";
+                return;
+            }
             session = new CancellationTokenSource();
             scope = mode == 0 ? new DesktopScope("演练账号", "小林", false, true, session.Token) :
-                new DesktopScope(account, contact, Console.Group.Checked, false, session.Token);
+                new DesktopScope(account, contact, Console.Group.Checked, false, session.Token, handle);
             Console.Bind(scope);
             if (mode == 0) { sample = -1; Sample(false); }
             if (mode >= 2)
             {
-                observer = modules.Observers[Console.Mode.Text](scope);
+                var selected = scope;
+                var candidate = modules.Observers[Console.Mode.Text](selected);
+                if (selected != scope || selected.Stop.IsCancellationRequested || locked)
+                {
+                    if (candidate != null) candidate.Dispose();
+                    return;
+                }
+                observer = candidate;
                 if (observer == null) throw new InvalidOperationException();
             }
             Poll();
@@ -153,6 +167,7 @@ namespace IMHelper.App
             if (observer != null)
             {
                 var frame = observer.Current;
+                if (frame != null && Console.AssistantOnly && !AssistantTarget.Valid(scope, frame)) frame = null;
                 if (frame != null && revoked != null && (frame == revoked ||
                     (frame.Identity != null && revoked.Identity != null && frame.Identity.Plugin == revoked.Identity.Plugin &&
                     frame.Identity.Binding == revoked.Identity.Binding && frame.Identity.Round <= revoked.Identity.Round &&
@@ -167,6 +182,7 @@ namespace IMHelper.App
                     active = frame;
                     if (frame == null) Pane.Reset(false);
                     else Pane.Bind(scope, frame, () => !locked && !stop.WaitOne(0) && active == frame && observer != null &&
+                        (!Console.AssistantOnly || AssistantTarget.Valid(scope, frame)) &&
                         observer.Current == frame && observer.Recheck(frame), successor);
                     if (Pane.Current == null) active = null;
                 }
@@ -174,6 +190,7 @@ namespace IMHelper.App
             int managed = modules.Actions == null ? 0 : modules.Actions.Managed;
             int pending = modules.Actions == null ? 0 : modules.Actions.Pending;
             string state = scope == null ? "已暂停" : scope.Synthetic ? "离线演练 · 不外发" :
+                Console.AssistantOnly && active == null ? (modules.WriteDriver == null ? "未接入微信驱动" : "微信已注册 · 身份未认证，禁止发送") :
                 observer == null ? "本地工具 · 不观察" : active == null ? "等待可核对的会话" : "观察中 · 1 个会话";
             string text = state + "  |  托管 " + managed + "  ·  待办 " + pending;
             if (scope != null) Console.Status.Text = text;

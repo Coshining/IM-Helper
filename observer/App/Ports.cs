@@ -12,9 +12,15 @@ namespace IMHelper.App
         internal readonly string Account, Contact;
         internal readonly bool Group, Synthetic;
         internal readonly CancellationToken Stop;
+        internal readonly IntPtr AuthorizedWindow;
         internal DesktopScope(string account, string contact, bool group, bool synthetic, CancellationToken stop)
+            : this(account, contact, group, synthetic, stop, IntPtr.Zero) { }
+
+        internal DesktopScope(string account, string contact, bool group, bool synthetic, CancellationToken stop,
+            IntPtr authorizedWindow)
         {
             Account = account; Contact = contact; Group = group; Synthetic = synthetic; Stop = stop;
+            AuthorizedWindow = authorizedWindow;
         }
     }
 
