@@ -24,6 +24,7 @@ internal static class Program
                     ParallelChecks.Run();
                 }
                 else if (args[0] == "Sample") VisionChecks.Sample();
+                else if (args[0] == "LiveCheck") LiveCheck.Run(stop);
                 else if (args[0] == "Demo" || args[0] == "Assistant" || args[0] == "Weixin")
                 {
                     using (var host = new Host(args[0], stop)) Application.Run(host);

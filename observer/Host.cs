@@ -18,6 +18,12 @@ internal sealed class Host : ApplicationContext
     private volatile bool locked;
     private bool disposed;
 
+    internal Watch Find(IntPtr handle)
+    {
+        Watch watch;
+        return watches.TryGetValue(handle, out watch) ? watch : null;
+    }
+
     internal Host(string mode, EventWaitHandle stop)
     {
         this.stop = stop;

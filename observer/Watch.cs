@@ -18,6 +18,8 @@ internal sealed class Watch : IDisposable
     private bool visibleFrame;
     internal Snapshot Preview { get { return visibleFrame ? timeline.Current : null; } }
     internal int Added { get { return timeline.Added; } }
+    internal Rectangle PanelArea { get { return panel.Visible ? Desktop.Bounds(panel.Handle) : Rectangle.Empty; } }
+    internal int Scans { get; private set; }
     private string status = "等待画面";
 
     internal Watch(Target target, bool demo)
@@ -96,6 +98,7 @@ internal sealed class Watch : IDisposable
                 var frame = simulation ?? image;
                 if (frame == null) { Interrupt(); return; }
                 Observe(Recognizer.Encode(frame), demo ? 96 : dpi);
+                Scans++;
             }
         }
         if (visibleFrame) panel.Display(slot, dpi, status);

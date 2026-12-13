@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('Start','Stop','Test','Discover','Sample','Status')][string]$Action = 'Start',
+    [ValidateSet('Start','Stop','Test','Discover','Sample','LiveCheck','Status')][string]$Action = 'Start',
     [ValidateSet('Demo','Assistant','Weixin')][string]$Mode = 'Demo',
     [switch]$AllowVisibleChats
 )
@@ -58,7 +58,7 @@ try {
         throw 'Local visible chat OCR requires -AllowVisibleChats'
     }
     Build-Observer
-    if ($Action -in 'Test','Sample','Start') {
+    if ($Action -in 'Test','Sample','LiveCheck','Start') {
         $env:IMHELPER_UV = (Get-Command uv.exe).Source
         $check = if ($Action -eq 'Test') { 'Vision' } else { 'Runtime' }
         & powershell.exe -NoProfile -NonInteractive -File scripts/Test-WeixinProviders.ps1 -Mode $check
