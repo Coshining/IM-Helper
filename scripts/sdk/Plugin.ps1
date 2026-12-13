@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('Build','Test','Seal','Certify','Inspect','Preview','Generate','Desktop','Privacy')]
+    [ValidateSet('Build','Test','Seal','Certify','Inspect','Preview','Generate','Desktop','Privacy','Trust')]
     [string]$Action = 'Test',
     [string]$Package = 'sdk/template',
     [ValidateSet('A','B')][string]$Layout = 'A'
@@ -30,7 +30,13 @@ function Sources([string[]]$Folders) {
 Push-Location $root
 try {
     Record 'start'
-    if ($Action -eq 'Privacy') {
+    if ($Action -eq 'Trust') {
+        & "$PSScriptRoot/Bindings.ps1"
+        $trustedSources = Sources @('observer','sdk/trust') | Where-Object { $_ -notlike '*\Privacy\Bindings\Decisions.cs' }
+        Compile 'Trust.exe' $trustedSources @('/target:exe','/define:SDK_TRUST,IMHELPER_APP','/main:IMHelper.Sdk.SignedChecks')
+        & "$bin/Trust.exe"
+        if ($LASTEXITCODE) { throw 'Synthetic trust checks failed' }
+    } elseif ($Action -eq 'Privacy') {
         $interfaces = @('DesktopRegistration','PrivacyTarget','PrivacyRegistry','IPrivacyCleaner') | ForEach-Object { "observer/Privacy/$_.cs" }
         $sources = $interfaces + @('observer/App/Privacy/Revocation.cs','observer/Privacy/Bindings/Plugins.cs',
             'observer/Extensions/Runtime/PluginGrants.cs','sdk/checks/Privacy.cs')

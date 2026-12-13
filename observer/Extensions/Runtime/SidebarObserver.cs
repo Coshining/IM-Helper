@@ -22,6 +22,9 @@ namespace IMHelper.Extensions
         private int generation;
         private GrantLease lease;
         private CancellationTokenRegistration privacyStop;
+        private readonly ReadOnlyTurns turns;
+        private Publisher trusted;
+        private CancellationTokenSource validity;
 
         internal static bool Confirm(IWin32Window owner, Package package, string action)
         {
@@ -32,8 +35,9 @@ namespace IMHelper.Extensions
                 MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 
-        internal SidebarObserver(DesktopScope scope, PluginGrants grants)
+        internal SidebarObserver(DesktopScope scope, PluginGrants grants, ReadOnlyTurns turns)
         {
+            this.turns = turns;
             this.scope = scope;
             session = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop);
             stop = session.Token;
@@ -56,6 +60,10 @@ namespace IMHelper.Extensions
                     var hint = last == null ? "未缓存插件审批。" : last.Digest == package.Digest ? "仍须重新确认。" : "插件摘要已更改。";
                     if (package.Digest != item.Digest || !Confirm(null, package, hint + "\n仅将匹配档案和会话的观察传给侧栏，持续至暂停？") ||
                         stop.IsCancellationRequested || !scope.CanAccess(package.Id)) return;
+                    var candidate = Publisher.Find(package);
+                    if (candidate != null && Confirm(null, package, "额外授权本次验证应用签名、账号、会话和顺序？核验后可按已有授权使用建议与记忆。拒绝则仅预览，不授予发送。"))
+                        trusted = candidate;
+                    if (stop.IsCancellationRequested || !scope.CanAccess(package.Id)) return;
                     lease = grants.Bind(new GrantScope(package.Id, scope.Account, scope.Contact, scope.Group), Revoke);
                     privacyStop = privacy.Register(Revoke);
                     stop.ThrowIfCancellationRequested();
@@ -74,11 +82,11 @@ namespace IMHelper.Extensions
         {
             try
             {
-                using (var source = ObservationFactory.Start(package, package.Digest, new[] { "read" }, stop))
+                using (var source = ObservationFactory.Start(package, package.Digest, new[] { "read" }, stop, trusted))
                 do
                 {
-                    var matches = source.Read(stop).Select(item => item.Chat).Where(chat => chat.account == scope.Account &&
-                        chat.conversation == scope.Contact && chat.group == scope.Group).ToArray();
+                    var matches = source.Read(stop).Where(item => item.Chat.account == scope.Account &&
+                        item.Chat.conversation == scope.Contact && item.Chat.group == scope.Group).ToArray();
                     Update(scope.CanAccess(package.Id) && matches.Length == 1 ? matches[0] : null);
                 } while (!stop.WaitHandle.WaitOne(650));
             }
@@ -89,34 +97,55 @@ namespace IMHelper.Extensions
             finally { Update(null); }
         }
 
-        private void Update(Chat chat)
+        private void Invalidate()
         {
+            current = null;
+            if (validity == null) return;
+            validity.Cancel(); validity.Dispose(); validity = null;
+        }
+
+        private void Update(Observation item)
+        {
+            var chat = item == null ? null : item.Chat;
+            var proof = item == null ? null : item.Proof;
             lock (sync)
             {
                 if (stop.IsCancellationRequested || chat == null || chat.messages.Length == 0 ||
                     chat.messages.Last().direction != "other" || String.IsNullOrWhiteSpace(chat.title))
                 {
-                    current = null; binding = null; signature = null;
+                    Invalidate(); binding = null; signature = null;
                     return;
                 }
                 var key = Codec.Encode(chat.binding);
                 var hash = Package.Hash(Codec.Utf8.GetBytes(Codec.Encode(chat.messages) + Codec.Encode(chat.title)));
-                bool changed = binding != key || expires <= DateTime.UtcNow;
+                if (proof != null) hash += ":" + proof.Position;
+                bool changed = binding != key || expires <= DateTime.UtcNow || (validity != null && validity.IsCancellationRequested);
                 if (changed) generation++;
                 if (changed || hash != signature)
                 {
                     var rows = chat.messages.Where(row => row.direction == "self" || row.direction == "other")
                         .Select(row => new Bubble(row.direction == "self", row.text)).ToArray();
-                    current = new ObservedChat(new Snapshot(chat.title, rows), IntPtr.Zero, generation,
-                        changed || chat.phase != "live", null);
+                    Invalidate();
+                    VerifiedIdentity identity = null;
+                    if (trusted != null && proof != null && !proof.Lost.IsCancellationRequested)
+                    {
+                        validity = CancellationTokenSource.CreateLinkedTokenSource(stop, proof.Lost);
+                        var token = validity.Token;
+                        identity = turns.Issue(trusted.Plugin, proof, generation, token,
+                            () => !token.IsCancellationRequested && DateTime.UtcNow < expires);
+                    }
+                    current = new ObservedChat(new Snapshot(chat.title, rows), identity == null ? IntPtr.Zero : proof.Handle,
+                        generation, changed || chat.phase != "live", identity);
                 }
                 binding = key; signature = hash; expires = DateTime.UtcNow.AddSeconds(2);
+                if (validity != null && !validity.IsCancellationRequested) validity.CancelAfter(2000);
             }
         }
 
         public ObservedChat Current
         {
-            get { lock (sync) return !stop.IsCancellationRequested && DateTime.UtcNow < expires ? current : null; }
+            get { lock (sync) return !stop.IsCancellationRequested && DateTime.UtcNow < expires &&
+                (validity == null || !validity.IsCancellationRequested) ? current : null; }
         }
 
         public bool Recheck(ObservedChat chat) { return chat != null && chat == Current; }

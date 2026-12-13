@@ -16,8 +16,12 @@ namespace IMHelper.App
 
         partial void RegisterPlugins()
         {
+            var turns = new IMHelper.Extensions.ReadOnlyTurns(Actions);
+            if (Actions != null) Actions = turns;
+            var previousTitle = MemoryTitleProvider;
+            MemoryTitleProvider = turn => turns.Resolve(turn, previousTitle);
             Pages.Add("IM 插件", scope => new IMHelper.Extensions.PluginPanel(scope, pluginGrants));
-            Observers.Add("第三方 IM · 只读", scope => new IMHelper.Extensions.SidebarObserver(scope, pluginGrants));
+            Observers.Add("第三方 IM · 只读", scope => new IMHelper.Extensions.SidebarObserver(scope, pluginGrants, turns));
         }
     }
 }
