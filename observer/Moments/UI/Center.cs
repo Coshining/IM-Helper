@@ -118,7 +118,8 @@ namespace IMHelper.Moments
             detail.Clear(); comment.Clear(); comment.ClearUndo(); comment.ReadOnly = true;
             variant = 0; correct.SelectedIndex = 0;
             if (post == null) return;
-            detail.Text = post.Author + "　" + post.Media + "　" + post.Published + "\r\n发现：" + post.First + " · " + post.Reason +
+            var reason = post.Reason ?? book.Rules.Reason(post.Author, post.Body);
+            detail.Text = post.Author + "　" + post.Media + "　" + post.Published + "\r\n发现：" + post.First + " · " + reason +
                 (post.Remind == default(DateTime) ? "" : " · 提醒：" + post.Remind) + "\r\n" + post.Body;
             if (!book.Rules.Analyze) return;
             var analysis = Analysis.Read(post.Body, book.Rules.Words);

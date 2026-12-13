@@ -11,6 +11,7 @@ namespace IMHelper.Moments
     {
         readonly Rules rules;
         readonly string account;
+        internal string VerifiedAccount { get; private set; }
         Target main, feed;
         Action check;
         bool owned;
@@ -54,9 +55,10 @@ namespace IMHelper.Moments
             if (pid != main.Pid || !WindowLifetime.SameProcess(main) || Desktop.Bounds(main.Handle).IsEmpty)
                 throw new Waiting("等待可见的微信主窗");
             var app = AutomationElement.FromHandle(main.Handle);
-            if (app.Current.ClassName != "mmui::MainWindow" ||
-                One(app, AutomationElement.AutomationIdProperty, rules.AccountControl).Current.Name != account)
+            string identity = One(app, AutomationElement.AutomationIdProperty, rules.AccountControl).Current.Name;
+            if (app.Current.ClassName != "mmui::MainWindow" || identity != account)
                 throw new Waiting("当前账号未核验");
+            VerifiedAccount = identity;
         }
 
         Target Locate()

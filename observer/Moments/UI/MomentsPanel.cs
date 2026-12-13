@@ -1,6 +1,5 @@
 using System;
 using System.Drawing;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,8 +30,7 @@ namespace IMHelper.Moments
             this.account = account; this.contact = contact; this.group = group; this.synthetic = synthetic;
             this.stop = stop; this.gate = gate;
             if (stop.IsCancellationRequested) return;
-            if (!synthetic) vault = new Vault(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "IMHelper", "Moments"), account);
+            if (!synthetic) vault = new Vault(Vault.Root(), account);
             try
             {
                 book = synthetic ? new Book() : vault.Read();
@@ -136,6 +134,7 @@ namespace IMHelper.Moments
                     await Task.Run(() => poll.Run(window));
                     if (!Active || current.IsCancellationRequested && DateTime.Now < now.AddSeconds(20)) return;
                     poll.Apply(book);
+                    if (window.VerifiedAccount != null) book.RecordOwner(window.VerifiedAccount);
                     due = poll.Failure != null ? now.AddSeconds(30) : now.AddMinutes(book.Rules.Interval);
                     Save(preserveEdits: true);
                     Audit.Write("moments v1 round=" + Guid.NewGuid().ToString("N") + " complete=" + (book.Complete == now) +

@@ -31,7 +31,18 @@ namespace IMHelper.Moments
     [Serializable]
     internal sealed partial class Book
     {
-        internal int Version = 1;
+        internal int Version = 2;
+        [OptionalField] internal string OwnerPlugin, OwnerAccount;
+        [OptionalField] internal Guid Revision;
+
+        internal void RecordOwner(string verifiedAccount)
+        {
+            if (Version != 2 || String.IsNullOrWhiteSpace(verifiedAccount)) return;
+            if (OwnerAccount != null && (OwnerPlugin != "weixin" || OwnerAccount != verifiedAccount))
+                throw new InvalidDataException();
+            OwnerPlugin = "weixin";
+            OwnerAccount = verifiedAccount;
+        }
         internal Rules Rules = new Rules();
         internal List<Mark> Marks = new List<Mark>();
         internal List<Post> Posts = new List<Post>();
@@ -43,6 +54,7 @@ namespace IMHelper.Moments
     internal sealed class Vault : IDisposable
     {
         readonly string path;
+        readonly string account;
         readonly byte[] entropy;
         readonly FileStream owner;
         readonly DataContractSerializer codec = new DataContractSerializer(typeof(Book),
@@ -54,9 +66,17 @@ namespace IMHelper.Moments
                 return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-", "");
         }
 
+        internal static string Root()
+        {
+            string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (String.IsNullOrWhiteSpace(root)) throw new IOException();
+            return Path.Combine(root, "IMHelper", "Moments");
+        }
+
         internal Vault(string root, string account)
         {
             if (String.IsNullOrWhiteSpace(account)) throw new ArgumentException("请选择账号");
+            this.account = account;
             Directory.CreateDirectory(root);
             string key = Hash("weixin/moments/" + account);
             path = Path.Combine(root, key + ".bin");
@@ -67,16 +87,24 @@ namespace IMHelper.Moments
         internal Book Read()
         {
             File.Delete(path + ".new");
+            return Snapshot() ?? new Book();
+        }
+
+        internal Book Snapshot()
+        {
+            if (File.Exists(path + ".new")) throw new InvalidDataException();
             byte[] encrypted;
             try { encrypted = File.ReadAllBytes(path); }
-            catch (FileNotFoundException) { return new Book(); }
+            catch (FileNotFoundException) { return null; }
             byte[] bytes = ProtectedData.Unprotect(encrypted, entropy, DataProtectionScope.CurrentUser);
             try
             {
                 using (var input = XmlDictionaryReader.CreateBinaryReader(bytes, XmlDictionaryReaderQuotas.Max))
                 {
                     Book data = (Book)codec.ReadObject(input);
-                    if (data.Version != 1) throw new InvalidDataException();
+                    if (data.Version != 1 && data.Version != 2) throw new InvalidDataException();
+                    if (data.OwnerAccount != null && (data.OwnerAccount != account || data.OwnerPlugin != "weixin"))
+                        throw new InvalidDataException();
                     return data;
                 }
             }
@@ -86,6 +114,9 @@ namespace IMHelper.Moments
         internal void Write(Book data)
         {
             if (!data.Rules.Enabled) { File.Delete(path); return; }
+            if (data.OwnerAccount != null && (data.OwnerAccount != account || data.OwnerPlugin != "weixin"))
+                throw new InvalidDataException();
+            data.Revision = Guid.NewGuid();
             byte[] encrypted;
             using (var buffer = new MemoryStream())
             {

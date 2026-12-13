@@ -23,10 +23,14 @@ try {
     $modules = @('Moments','Replies') | ForEach-Object { Join-Path $root "observer/$_" }
     $files = @(Get-ChildItem -LiteralPath ($modules + @($PSScriptRoot)) -Recurse -File -Filter '*.cs' | ForEach-Object FullName)
     $files += @('App/DesktopGate','App/Ports','App/ConsoleWindow','Timeline','Windows/Desktop','Windows/Weixin','Observation/WindowLifetime','Audit') | ForEach-Object { Join-Path $root "observer/$_.cs" }
+    $files += @('Diagnostics/LogRetention','Diagnostics/RetentionPolicy') | ForEach-Object { Join-Path $root "observer/$_.cs" }
     $exe = Join-Path $bin 'Checks.exe'
     & "$framework/csc.exe" /nologo /define:IMHELPER_APP /langversion:5 /codepage:65001 /warnaserror /platform:x64 /r:System.Net.Http.dll /r:System.Security.dll /r:System.Runtime.Serialization.dll "/out:$exe" @refs @files
     if ($LASTEXITCODE) { throw 'Build failed' }
-    $result = & $exe (Join-Path $bin ([Guid]::NewGuid().ToString('N')))
+    $sandbox = Join-Path $bin ([Guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $sandbox 'logs'))
+    Push-Location $sandbox
+    try { $result = & $exe (Join-Path $sandbox 'data') } finally { Pop-Location }
     if ($LASTEXITCODE) { throw ($result -join "`n") }
     Write-State ('pass checks=' + [int]$result)
     if ($CheckHost) {
