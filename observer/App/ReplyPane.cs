@@ -30,10 +30,17 @@ namespace IMHelper.App
         private Func<bool> validate;
         private Suggestions choices;
         private bool busy, second, updating, ownsRound;
+        private readonly System.Windows.Forms.Timer merge = new System.Windows.Forms.Timer { Interval = 50 };
+        private readonly Func<long> milliseconds;
+        private long firstArrival, due;
+        private bool scheduled;
 
-        internal ReplyPane(DesktopModules modules)
+        internal ReplyPane(DesktopModules modules, Func<long> clock = null)
         {
             this.modules = modules;
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            milliseconds = clock ?? (() => elapsed.ElapsedMilliseconds);
+            merge.Tick += delegate { PreviewDue(); };
             Font = new Font("Microsoft YaHei UI", 9.5f);
             BackColor = Color.White;
             Title.Font = new Font(Font.FontFamily, 12, FontStyle.Bold);
@@ -58,6 +65,7 @@ namespace IMHelper.App
             Generate.Click += delegate { GenerateNow(); };
             Body.TextChanged += delegate {
                 if (updating || Current == null) return;
+                StopMerge();
                 if (modules.Actions != null && modules.Actions.Managed > 0)
                 {
                     modules.Actions.Invalidate(Current);
@@ -88,6 +96,7 @@ namespace IMHelper.App
 
         internal void Reset(bool successor)
         {
+            StopMerge();
             var old = Current;
             Current = null;
             if (lifetime != null) { lifetime.Cancel(); lifetime.Dispose(); lifetime = null; }
@@ -105,6 +114,7 @@ namespace IMHelper.App
 
         internal void Bind(DesktopScope scope, ObservedChat chat, Func<bool> recheck, bool successor)
         {
+            bool extend = successor && scheduled;
             Reset(successor);
             if (chat == null || scope.Stop.IsCancellationRequested || !recheck() ||
                 (chat.Identity != null && !scope.BindPlugin(chat.Identity))) return;
@@ -122,12 +132,54 @@ namespace IMHelper.App
             Incoming.Text = DateTime.Now.ToString("HH:mm:ss") + "  ·  " + (last == null ? "暂无消息" :
                 (last.Own ? "本人：" : "来信：") + last.Text);
             Commands[DesktopAction.Confirm].Text = (demo ? "演练确认给 " : "确认发送给 ") + chat.View.Title;
-            if (last != null && !last.Own) Local(last.Text);
             ownsRound = demo || modules.Publish(turn);
+            if (Current != turn || turn.Stop.IsCancellationRequested) return;
+            if (last != null && !last.Own)
+            {
+                if (demo || !ownsRound || chat.Baseline) Local(last.Text);
+                else
+                {
+                    long now = milliseconds();
+                    if (!extend) firstArrival = now;
+                    due = Math.Min(now + 1500, firstArrival + 5000);
+                    scheduled = true; merge.Start();
+                    Feedback.Text = "正在合并连续来信，稍后仅在本机生成预览。";
+                }
+            }
             var feed = modules.Actions as IDecisionFeed;
             if (feed != null && ownsRound && last != null)
                 feed.Incoming(turn, () => Valid(turn), message => { if (Current == turn) Feedback.Text = message; });
             RefreshButtons();
+        }
+
+        private void StopMerge()
+        {
+            scheduled = false;
+            merge.Stop();
+        }
+
+        internal async void PreviewDue()
+        {
+            if (!scheduled || milliseconds() < due) return;
+            StopMerge();
+            var turn = Current;
+            if (busy || !Check(turn) || !ownsRound) return;
+            busy = true; RefreshButtons();
+            try
+            {
+                var local = modules.Replies as ILocalDesktopSuggestions;
+                if (local == null) Local(turn.View.Rows.Last().Text);
+                else
+                {
+                    var result = await local.PreviewLocalAsync(turn, Tone.Text);
+                    if (!Check(turn)) return;
+                    if (result == null || String.IsNullOrWhiteSpace(result.First)) throw new InvalidOperationException();
+                    choices = result; second = false; Fill();
+                }
+                Feedback.Text = "本机预览，未上传、未发送。";
+            }
+            catch (Exception) { if (turn == Current) Feedback.Text = "本机预览不可用，请手动核对。"; }
+            finally { if (turn == Current) { busy = false; RefreshButtons(); } }
         }
 
         private void Local(string text)
@@ -193,6 +245,7 @@ namespace IMHelper.App
         {
             var turn = Current;
             if (busy || !ownsRound || !Check(turn)) return;
+            StopMerge();
             busy = true; RefreshButtons(); Feedback.Text = "正在生成，暂不可提交…";
             try
             {
@@ -217,6 +270,7 @@ namespace IMHelper.App
         {
             var turn = Current;
             if (busy || !ownsRound || !Check(turn)) return;
+            if (action != DesktopAction.Manage) StopMerge();
             string body = Body.Text;
             busy = true; RefreshButtons();
             try
@@ -230,7 +284,11 @@ namespace IMHelper.App
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && Current != null) Reset(false);
+            if (disposing)
+            {
+                if (Current != null) Reset(false);
+                merge.Dispose();
+            }
             base.Dispose(disposing);
         }
     }
