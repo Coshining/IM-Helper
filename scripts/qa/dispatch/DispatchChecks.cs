@@ -47,6 +47,20 @@ internal sealed partial class HostChecks
             "entered=" + entered + " nested=" + nested + " outer=" + outer);
     }
 
+    private void FinalPoll()
+    {
+        var current = First;
+        var expected = current.Preview;
+        bool entered = false;
+        ActionChecks.OnCapture = () => Dispatch.Next = () => Dispatch.Next = delegate {
+            entered = true;
+            main.Frame = 2;
+        };
+        int polls = Dispatch.Count;
+        bool accepted = current.Revalidate(current.Generation, expected);
+        Check("finalPoll", entered && !accepted, "polls=" + (Dispatch.Count - polls) + " frameChanged=" + entered + " accepted=" + accepted);
+    }
+
     private static void RunDispatch()
     {
         int previousPass = passed, previousFail = failed;
@@ -61,6 +75,7 @@ internal sealed partial class HostChecks
         }, false);
         using (var test = new HostChecks()) test.Reenter("nestedDispose", replay => replay.First.Dispose(), false);
         using (var test = new HostChecks()) test.Reenter("nestedInterrupt", replay => replay.First.Interrupt(), false);
+        using (var test = new HostChecks()) test.FinalPoll();
         Console.WriteLine("dispatch pass={0} fail={1}", passed - previousPass, failed - previousFail);
     }
 }
