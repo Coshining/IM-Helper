@@ -39,7 +39,7 @@ namespace IMHelper.App
                     modules.BindPrivacy(registry);
                     OpenPrivacy(Path.Combine(local, "IM-Helper", "Privacy"), registry);
                 }
-                catch (Exception) { PrivacyFault(); return false; }
+                catch (Exception error) { PrivacyFault(error); return false; }
             }
             if (DateTime.UtcNow < privacyDue) return true;
             RecoverPrivacy(true);
@@ -52,8 +52,10 @@ namespace IMHelper.App
             modules.Pages.Add(PrivacyName, CreatePrivacyPage);
         }
 
-        private void PrivacyFault()
+        private void PrivacyFault(Exception error = null, [System.Runtime.CompilerServices.CallerMemberName] string stage = "")
         {
+            if (error != null) Audit.Write("privacy_failure stage=" + stage + " type=" + error.GetType().Name +
+                " method=" + (error.TargetSite == null ? "unknown" : error.TargetSite.Name));
             privacyFailed = true;
             Pause();
             Console.Status.Text = "隐私账本不可用，已全部暂停。请核查本机存储，禁止更换空目录继续。";
@@ -75,7 +77,7 @@ namespace IMHelper.App
                 privacyDue = DateTime.UtcNow.AddMinutes(1);
                 await Task.Run(() => privacy.Recover());
             }
-            catch (Exception) { PrivacyFault(); }
+            catch (Exception error) { PrivacyFault(error); }
             finally { FinishPrivacy(); }
             if (!resumeStart || privacyFailed || exiting || locked || stop.WaitOne(0)) return;
             bool stillRequested = !Console.Mode.Enabled;
@@ -169,7 +171,7 @@ namespace IMHelper.App
                 });
                 if (scope == value && !page.IsDisposed) page.Details.Text = text;
             }
-            catch (Exception) { PrivacyFault(); }
+            catch (Exception error) { PrivacyFault(error); }
             finally { if (!page.IsDisposed) page.Enabled = true; FinishPrivacy(); }
         }
 
@@ -214,7 +216,7 @@ namespace IMHelper.App
                     Console.Tabs.TabPages.Add(report); Console.Tabs.SelectedTab = report;
                 }
             }
-            catch (Exception) { PrivacyFault(); }
+            catch (Exception error) { PrivacyFault(error); }
             finally { FinishPrivacy(); }
         }
     }
