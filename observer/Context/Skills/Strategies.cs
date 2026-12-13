@@ -21,13 +21,15 @@ namespace IMHelper.Context
     internal sealed class Strategies
     {
         readonly Store<StrategyState> store;
+        readonly SessionStore session;
         readonly string contact;
         internal event Action Changed;
 
-        internal Strategies(string root, string account, string contact)
+        internal Strategies(string root, string account, string contact, SessionStore session = null)
         {
             store = new Store<StrategyState>(root, account);
             this.contact = Input.Required(contact, 256);
+            this.session = session;
         }
 
         internal Skill[] List() { return store.Read(state => state.Installed.ToArray()); }
@@ -42,33 +44,45 @@ namespace IMHelper.Context
 
         internal void Select(string digest, bool accountDefault = false)
         {
-            string scope = accountDefault ? "" : contact;
-            bool updated = false;
-            store.Update(state => {
-                if (!string.IsNullOrEmpty(digest) && !state.Installed.Any(item => item.Digest == digest))
-                    throw new ContextError("未找到指定版本。");
-                var setting = state.Active.SingleOrDefault(item => item.Scope == scope);
-                if (setting == null) { setting = new Binding { Scope = scope }; state.Active.Add(setting); }
-                if (setting.Digest == digest) return;
+            if (!string.IsNullOrEmpty(digest) && !List().Any(item => item.Digest == digest))
+                throw new ContextError("未找到指定版本。");
+            Edit(accountDefault, setting => {
+                if (setting.Digest == digest) return false;
                 setting.Previous = setting.Digest;
                 setting.Digest = digest;
-                setting.Revision = Guid.NewGuid().ToString("N");
-                updated = true;
+                return true;
             });
-            if (updated && Changed != null) Changed();
         }
 
         internal void Rollback(bool accountDefault = false)
         {
-            store.Update(state => {
-                var setting = state.Active.SingleOrDefault(item => item.Scope == (accountDefault ? "" : contact));
-                if (setting == null || setting.Previous == null) throw new ContextError("该范围没有可回滚的版本。");
+            Edit(accountDefault, setting => {
+                if (setting.Previous == null) throw new ContextError("该范围没有可回滚的版本。");
                 string current = setting.Digest;
                 setting.Digest = setting.Previous;
                 setting.Previous = current;
-                setting.Revision = Guid.NewGuid().ToString("N");
+                return true;
             });
-            if (Changed != null) Changed();
+        }
+
+        void Edit(bool accountDefault, Func<Binding, bool> apply)
+        {
+            string scope = accountDefault ? "" : contact;
+            bool updated = false;
+            Func<Binding, Binding> change = previous => {
+                var setting = previous ?? new Binding { Scope = scope };
+                if (!apply(setting)) return previous;
+                setting.Revision = Guid.NewGuid().ToString("N");
+                updated = true;
+                return setting;
+            };
+            if (session != null && !accountDefault) session.Update(data => data.Strategy = change(data.Strategy));
+            else store.Update(state => {
+                var previous = state.Active.SingleOrDefault(item => item.Scope == scope);
+                var next = change(previous);
+                if (previous == null && next != null) state.Active.Add(next);
+            });
+            if (updated && Changed != null) Changed();
         }
 
         internal Skill Resolve(string manual = null)
@@ -80,7 +94,7 @@ namespace IMHelper.Context
         internal Skill Resolve(out string revision, string manual = null)
         {
             var state = store.Read(value => value);
-            var selected = state.Active.SingleOrDefault(item => item.Scope == contact);
+            var selected = session == null ? state.Active.SingleOrDefault(item => item.Scope == contact) : session.Read().Strategy;
             var fallback = state.Active.SingleOrDefault(item => item.Scope == "");
             revision = (selected == null ? "" : selected.Revision) + ":" + (fallback == null ? "" : fallback.Revision);
             string digest = manual ?? (selected == null ? null : selected.Digest) ?? (fallback == null ? null : fallback.Digest);

@@ -51,8 +51,11 @@ namespace IMHelper.Context
         readonly object gate = new object();
         byte[] ephemeral;
 
-        internal Store(string root, string account)
+        readonly Func<T> create;
+
+        internal Store(string root, string account, Func<T> create = null)
         {
+            this.create = create ?? (() => new T());
             string key = Input.Hash(typeof(T).FullName + "\0" + Input.Required(account, 256));
             if (root == null) return;
             file = Path.Combine(root, key + ".vault");
@@ -70,12 +73,12 @@ namespace IMHelper.Context
             Access(state => { change(state); return true; }, true);
         }
 
-        TResult Access<TResult>(Func<T, TResult> action, bool write)
+        internal TResult Access<TResult>(Func<T, TResult> action, bool write)
         {
             if (file == null)
                 lock (gate)
                 {
-                    var state = ephemeral == null ? new T() : Input.Decode<T>(ephemeral);
+                    var state = ephemeral == null ? create() : Input.Decode<T>(ephemeral);
                     TResult result = action(state);
                     if (write) ephemeral = Input.Encode(state);
                     return result;
@@ -86,8 +89,10 @@ namespace IMHelper.Context
                 catch (AbandonedMutexException) { }
                 try
                 {
-                    var state = File.Exists(file) ? Input.Decode<T>(ProtectedData.Unprotect(
-                        File.ReadAllBytes(file), entropy, DataProtectionScope.CurrentUser)) : new T();
+                    T state;
+                    try { state = Input.Decode<T>(ProtectedData.Unprotect(File.ReadAllBytes(file), entropy, DataProtectionScope.CurrentUser)); }
+                    catch (FileNotFoundException) { state = create(); }
+                    catch (DirectoryNotFoundException) { state = create(); }
                     TResult result = action(state);
                     if (write) Save(state);
                     return result;

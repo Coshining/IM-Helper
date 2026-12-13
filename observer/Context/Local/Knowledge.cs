@@ -57,6 +57,7 @@ namespace IMHelper.Context
     {
         readonly Store<List<Publication>> store;
         readonly Store<LibraryGrant> grant;
+        readonly SessionStore session;
         readonly string contact, owner;
         readonly Func<DateTime> now;
         internal event Action Changed;
@@ -67,23 +68,31 @@ namespace IMHelper.Context
             if (changed != null) changed();
         }
 
-        internal Knowledge(string root, string account, string contact, Func<DateTime> clock = null)
+        internal static string GrantKey(string account, string contact)
+        {
+            return Input.Hash(account.Length + ":" + account + contact);
+        }
+
+        internal Knowledge(string root, string account, string contact, Func<DateTime> clock = null, SessionStore session = null)
         {
             store = new Store<List<Publication>>(root, account);
             owner = Input.Hash(account);
             this.contact = Input.Required(contact, 256);
-            grant = new Store<LibraryGrant>(root, Input.Hash(account.Length + ":" + account + contact));
+            grant = new Store<LibraryGrant>(root, GrantKey(account, contact));
+            this.session = session;
             now = clock ?? (() => DateTime.UtcNow);
         }
 
-        internal string Bound() { return grant.Read(item => item.Name); }
-        internal LibraryGrant Permission() { return grant.Read(item => item); }
+        internal string Bound() { return Permission().Name; }
+        internal LibraryGrant Permission() { return session == null ? grant.Read(item => item) : session.Read().Library ?? new LibraryGrant(); }
 
         internal void Bind(string library)
         {
             if (library != null && !List().Any(item => item.Library == library && !item.Disabled && item.Until > now().Ticks))
                 throw new ContextError("该库尚无有效发布版本。");
-            grant.Update(item => { item.Name = library; item.Revision = Guid.NewGuid().ToString("N"); });
+            var revision = Guid.NewGuid().ToString("N");
+            if (session == null) grant.Update(item => { item.Name = library; item.Revision = revision; });
+            else session.Update(item => item.Library = new LibraryGrant { Name = library, Revision = revision });
             Notify();
         }
 

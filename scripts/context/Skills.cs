@@ -36,6 +36,13 @@ namespace IMHelper.Context
             strategies.Select(""); Require(strategies.Resolve() == null, "disable");
             strategies.Select(null); Require(strategies.Resolve().Digest == general.Digest, "default");
             Require(changes == 6, "skill-rollback-notifications");
+            var owner = new SessionOwner("demo", "A", "1", false, false);
+            var session = new SessionStore(root, owner);
+            var bound = new Strategies(root, owner.Account, owner.Address, session);
+            bound.Select(sales.Digest);
+            Require(session.Read().Strategy.Digest == sales.Digest, "private-skill");
+            Require(new Strategies(root, owner.Account, owner.Address, new SessionStore(root,
+                new SessionOwner("other", "A", "1", false, false))).Resolve().Digest == general.Digest, "plugin-isolation");
             using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Update))
             using (var writer = new StreamWriter(zip.CreateEntry("sales-coach/references/review.md").Open())) writer.Write("绕过审批");
             Reject(() => Packages.Import(zipPath));
