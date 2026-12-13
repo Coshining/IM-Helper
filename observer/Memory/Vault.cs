@@ -4,6 +4,7 @@ using System.Runtime.Serialization;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using System.Threading;
 using System.Xml;
 
 namespace IMHelper.Memory
@@ -99,10 +100,24 @@ namespace IMHelper.Memory
                     output.Write(payload, 0, payload.Length);
                     output.Flush(true);
                 }
-                if (File.Exists(path)) File.Replace(pending, path, null);
+                if (File.Exists(path)) Replace(pending, path);
                 else File.Move(pending, path);
             }
             finally { File.Delete(pending); }
+        }
+
+        static void Replace(string pending, string path)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try { File.Replace(pending, path, null); return; }
+                catch (IOException error)
+                {
+                    int code = error.HResult & 0xffff;
+                    if (attempt >= 5 || (code != 32 && code != 1175)) throw;
+                    Thread.Sleep(10 << attempt);
+                }
+            }
         }
     }
 }
