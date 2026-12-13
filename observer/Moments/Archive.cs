@@ -28,7 +28,7 @@ namespace IMHelper.Moments
     }
 
     [Serializable]
-    internal sealed class Book
+    internal sealed partial class Book
     {
         internal int Version = 1;
         internal Rules Rules = new Rules();

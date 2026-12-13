@@ -84,6 +84,7 @@ static partial class Checks
         try
         {
             Replay(args[0]);
+            Reports(args[0]);
             Console.WriteLine(count);
             return 0;
         }

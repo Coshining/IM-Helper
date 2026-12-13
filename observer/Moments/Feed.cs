@@ -132,6 +132,7 @@ namespace IMHelper.Moments
         {
             if (rules != book.Rules || !rules.Enabled || book.Anchor != anchor) return;
             book.LastTry = now;
+            book.Record(now, Complete && interruption == null);
             book.Marks.AddRange(fresh);
             book.Posts.InsertRange(0, hits);
             if (!Complete || interruption != null)
