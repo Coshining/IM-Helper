@@ -12,14 +12,14 @@ namespace IMHelper.App
     {
         private bool Live(DesktopTurn turn)
         {
-            if (turn != current || active == null || active.IsCancellationRequested || !recheck()) return false;
+            if (!Accessible || turn != current || active == null || active.IsCancellationRequested || !recheck()) return false;
             WriteContext check = Inspect(turn);
             return Validate(turn, check) == null && check != null && context.Target.Matches(check.Target);
         }
 
         internal bool Resolve(Pending item, Choice choice)
         {
-            if (scope == null || scope.Stop.IsCancellationRequested || item == null || item.Target.Chat != scope.Contact ||
+            if (!Accessible || item == null || item.Target.Chat != scope.Contact ||
                 !engine.Resolve(item, choice)) return false;
             RefreshCounts();
             return true;
@@ -83,7 +83,7 @@ namespace IMHelper.App
 
         private void Notify(Notice notice)
         {
-            if (scope == null || scope.Stop.IsCancellationRequested) return;
+            if (!Accessible) return;
             if (shared != null && !Items().Any(item => item.Id == notice.Item) &&
                 !engine.History(scope.Contact).Any(operation => operation.Id == notice.Item)) return;
             if (publish != null) publish(notice.Text);
@@ -98,6 +98,13 @@ namespace IMHelper.App
             try
             {
                 if (scope == null || scope.Stop.IsCancellationRequested) { Pause(); return; }
+                if (!Accessible)
+                {
+                    var clear = Cleared;
+                    if (clear != null) clear();
+                    if (notification != null) { notification.Dispose(); notification = null; }
+                    return;
+                }
                 engine.Tick(); RefreshCounts();
                 if (current == null || submitting) return;
                 DesktopTurn turn = current;

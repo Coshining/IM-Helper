@@ -105,6 +105,10 @@ namespace IMHelper.Decisions
     [Serializable]
     public sealed class Pending
     {
+        [System.Runtime.Serialization.OptionalField]
+        internal string OwnerPlugin;
+        [System.Runtime.Serialization.OptionalField]
+        internal bool OwnerSynthetic;
         public long SourcePosition { get; internal set; }
         public Guid Id { get; internal set; }
         public Stamp Target { get; internal set; }

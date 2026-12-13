@@ -8,8 +8,9 @@ using IMHelper.Decisions;
 
 namespace IMHelper.App
 {
-    internal sealed class DecisionRouter : IDesktopActions, IDecisionFeed
+    internal sealed partial class DecisionRouter : IDesktopActions, IDecisionFeed
     {
+        internal const string DrillPlugin = "demo";
         private readonly Dictionary<Tuple<bool, string, string, bool>, DesktopAdapter> sessions =
             new Dictionary<Tuple<bool, string, string, bool>, DesktopAdapter>();
         private readonly Dictionary<Tuple<bool, string>, DecisionEngine> accounts =
@@ -28,6 +29,11 @@ namespace IMHelper.App
 
         private DecisionEngine Account(DesktopScope scope)
         {
+            lock (accounts) return OpenAccount(scope);
+        }
+
+        private DecisionEngine OpenAccount(DesktopScope scope)
+        {
             var key = Tuple.Create(scope.Synthetic, scope.Account);
             DecisionEngine engine;
             if (!accounts.TryGetValue(key, out engine))
@@ -39,6 +45,11 @@ namespace IMHelper.App
         }
 
         internal DesktopAdapter For(DesktopScope scope)
+        {
+            lock (accounts) return GetAdapter(scope);
+        }
+
+        private DesktopAdapter GetAdapter(DesktopScope scope)
         {
             var key = Tuple.Create(scope.Synthetic, scope.Account, scope.Contact, scope.Group);
             DesktopAdapter adapter;
@@ -74,8 +85,11 @@ namespace IMHelper.App
         {
             foreach (var engine in accounts.Values) engine.StopAll(IMHelper.Decisions.Pause.Global);
             foreach (var adapter in sessions.Values) adapter.Pause();
-            foreach (var engine in accounts.Values) engine.Dispose();
-            sessions.Clear(); accounts.Clear();
+            lock (accounts)
+            {
+                foreach (var engine in accounts.Values) engine.Dispose();
+                sessions.Clear(); accounts.Clear();
+            }
             var consent = modules.Replies as IManagedReplyConsent;
             if (consent != null) consent.RevokeManaged();
         }

@@ -73,6 +73,7 @@ namespace IMHelper.Decisions
                     sessions.Add(target.Chat, session = new Session(cursor));
                     vault.Data.Chats.Add(target.Chat, cursor);
                 }
+                if (session.Revoked) return false;
                 Stamp prior = session.Target;
                 Cursor record = session.Record;
                 bool live = turn.Origin == Origin.Live;

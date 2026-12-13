@@ -19,6 +19,7 @@ namespace IMHelper.Decisions
     {
         internal long SourcePosition { get; set; }
         internal string SourcePlugin { get; set; }
+        internal bool Synthetic { get; set; }
         public Origin Origin;
         public Mention Mention;
         public DateTime ReceivedUtc;

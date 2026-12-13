@@ -32,7 +32,16 @@ namespace IMHelper.App
             Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(540, 0), Text =
                 "仅显示当前账号与会话。请返回已核验的会话，预览对象和最终正文后逐条批准。此页不会发送。\n托管只处理授权范围内的新来信，5 秒内可接管；重大事项立即暂停。" });
             list.SelectedIndexChanged += delegate { SelectItem(); };
+            adapter.Cleared += ClearView;
+            Disposed += delegate { adapter.Cleared -= ClearView; };
             RefreshItems();
+        }
+
+        private void ClearView()
+        {
+            if (IsDisposed) return;
+            items = new Pending[0]; list.Items.Clear(); details.Clear();
+            summary.Text = "已撤销访问"; Enabled = false;
         }
 
         private static void Add(Control row, string text, Action action)
@@ -44,7 +53,7 @@ namespace IMHelper.App
 
         private void RefreshItems()
         {
-            if (IsDisposed || scope.Stop.IsCancellationRequested) return;
+            if (IsDisposed || scope.Stop.IsCancellationRequested || !adapter.Accessible) return;
             list.Items.Clear();
             items = adapter.Items();
             summary.Text = String.Format("待本人处理 {0} 项    ·    托管 {1} 个会话", items.Length, adapter.Managed);
@@ -55,7 +64,7 @@ namespace IMHelper.App
 
         private void SelectItem()
         {
-            if (list.SelectedIndex < 0 || scope.Stop.IsCancellationRequested) return;
+            if (list.SelectedIndex < 0 || scope.Stop.IsCancellationRequested || !adapter.Accessible) return;
             var item = items[list.SelectedIndex];
             details.Text = String.Format("对象：{0}  {1}\r\n最新原句：{2}\r\n原因：{3}\r\n依据：{4}\r\n缺失：{5}\r\n建议：{6}\r\n可能承诺：{7}",
                 item.Target.Chat, item.Target.Speaker, item.Trigger, item.Reason, item.Evidence, item.Missing, item.Suggested, item.Commitment);
@@ -66,7 +75,7 @@ namespace IMHelper.App
 
         private void Decide(Choice choice)
         {
-            if (list.SelectedIndex < 0 || scope.Stop.IsCancellationRequested) return;
+            if (list.SelectedIndex < 0 || scope.Stop.IsCancellationRequested || !adapter.Accessible) return;
             bool applied = adapter.Resolve(items[list.SelectedIndex], choice);
             RefreshItems();
             if (!applied) summary.Text = "事项已更新，请重新核对";

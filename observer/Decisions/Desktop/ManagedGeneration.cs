@@ -47,6 +47,7 @@ namespace IMHelper.App
 
         private async void GenerateManaged(DesktopTurn turn, WriteContext data)
         {
+            Interlocked.Increment(ref generating);
             try
             {
                 var provider = modules.Replies as IManagedReplies;
@@ -82,6 +83,7 @@ namespace IMHelper.App
                 if (turn != current) return;
                 try { HandOff(turn, "托管生成失败"); } catch (Exception) { Pause(); }
             }
+            finally { Interlocked.Decrement(ref generating); }
         }
     }
 }

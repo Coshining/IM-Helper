@@ -25,7 +25,10 @@ try {
     $replies = @(Get-ChildItem -LiteralPath (Join-Path $root 'observer/Replies') -File -Filter 'Reply*.cs' | ForEach-Object FullName)
     $replies += Join-Path $root 'observer/Replies/CloudReplyService.cs'
     $replies += Join-Path $root 'observer/Replies/Managed/IManagedReplies.cs'
-    & $csc @options '/define:DECISION_CHECKS,IMHELPER_APP' '/r:System.Net.Http.dll' "/out:$checks" @src $ports $timeline $gate @replies
+    $privacy = @('PrivacyTarget','IPrivacyCleaner','PrivacyRegistry','DesktopRegistration','Bindings/Decisions') |
+        ForEach-Object { Join-Path $root ("observer/Privacy/$_.cs") }
+    $privacy += Join-Path $root 'observer/App/Privacy/Revocation.cs'
+    & $csc @options '/define:DECISION_CHECKS,IMHELPER_APP,DECISION_PRIVACY_CHECKS' '/r:System.Net.Http.dll' "/out:$checks" @src $ports $timeline $gate @replies @privacy
     if ($LASTEXITCODE) { throw 'Check build failed' }
     $suite = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($checks)).GetType('IMHelper.Decisions.Checks.Suite', $true)
     $stats = $suite::Run($out, $Rounds)

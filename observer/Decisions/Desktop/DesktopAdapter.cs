@@ -11,9 +11,11 @@ namespace IMHelper.App
 {
     internal sealed partial class DesktopModules
     {
+        internal DecisionRouter DecisionsRouter { get; private set; }
         partial void RegisterDecisions()
         {
             var router = new DecisionRouter(this);
+            DecisionsRouter = router;
             Actions = router;
             Pages.Add("审批与托管", scope => new DecisionPanel(router.For(scope), scope));
         }
@@ -33,7 +35,35 @@ namespace IMHelper.App
         private Func<bool> recheck;
         private CancellationTokenSource active;
         private long sequence;
-        private bool submitting;
+        private volatile bool submitting;
+        private volatile bool revoked;
+        internal event Action Cleared;
+        internal DesktopScope BoundScope { get { return scope; } }
+        internal string BoundPlugin
+        {
+            get { return scope == null ? null : engine.OwnerPlugin(scope.Contact, scope.Group); }
+        }
+
+        internal bool RevokeForCleanup(string plugin)
+        {
+            if (scope == null || engine == null || BoundPlugin != plugin) return false;
+            revoked = true;
+            current = null; context = null; recheck = null; publish = null;
+            Pending = Managed = 0;
+            Cancel();
+            return engine.RevokeDraft(plugin, scope.Contact, scope.Group) && active == null && !submitting &&
+                Interlocked.CompareExchange(ref generating, 0, 0) == 0;
+        }
+        private int generating;
+        internal bool Accessible
+        {
+            get
+            {
+                if (revoked || scope == null || scope.Stop.IsCancellationRequested) return false;
+                string plugin = BoundPlugin ?? scope.VerifiedPlugin;
+                return scope.Synthetic || (!String.IsNullOrWhiteSpace(plugin) && scope.CanAccess(plugin));
+            }
+        }
         private System.Windows.Forms.Timer timer;
         private NotifyIcon notification;
         public int Pending { get; private set; }
@@ -51,7 +81,7 @@ namespace IMHelper.App
 
         internal void Open(DesktopScope value)
         {
-            if (value.Stop.IsCancellationRequested) throw new OperationCanceledException();
+            if (revoked || value.Stop.IsCancellationRequested) throw new OperationCanceledException();
             if (engine != null && scope.Account == value.Account && scope.Contact == value.Contact &&
                 scope.Group == value.Group && scope.Synthetic == value.Synthetic && !scope.Stop.IsCancellationRequested) return;
             Pause();
@@ -89,6 +119,7 @@ namespace IMHelper.App
                 Target = new Stamp(turn.Scope.Account, turn.Scope.Contact, number, number, 1, 1, 1, turn.Scope.Group,
                     turn.Scope.Group ? "虚构成员" : null),
                 Round = new Incoming { WholeRound = whole, ReceivedUtc = clock.UtcNow, Semantic = Risk.Routine,
+                    SourcePlugin = DecisionRouter.DrillPlugin, Synthetic = true,
                     Origin = rows.Last().Own ? Origin.Self : turn.Baseline ? Origin.Baseline : Origin.Live,
                     Topic = Classify(whole), PublicGroupSourcesOnly = true },
                 IdentityVerified = true, Authorized = true, DetectsIntervention = true, Continuous = true
@@ -104,6 +135,7 @@ namespace IMHelper.App
                 return "请先核验账号和联系人，识别预览不能代发";
             var key = data.Target;
             var identity = turn.Identity;
+            if (!turn.Scope.CanAccess(identity.Plugin)) return "会话访问已撤销";
             if (identity.SourcePosition <= 0) return "缺少可核验的消息位置";
             if (key.Account != identity.Account || key.Chat != identity.Contact || key.Group != identity.Group ||
                 key.Binding != identity.Binding || key.Round != identity.Round || key.Context != identity.Revision ||
@@ -122,7 +154,7 @@ namespace IMHelper.App
 
         public string BlockReason(DesktopTurn turn, DesktopAction action)
         {
-            if (turn == null || !Enum.IsDefined(typeof(DesktopAction), action)) return "没有可用会话";
+            if (revoked || turn == null || !Enum.IsDefined(typeof(DesktopAction), action)) return "没有可用会话";
             if (turn != current) return "旧操作已失效，请核对当前会话";
             if (action == DesktopAction.TakeOver) return null;
             return CheckTurn(turn, action);
@@ -147,6 +179,7 @@ namespace IMHelper.App
 
         public void Incoming(DesktopTurn turn, Func<bool> verify, Action<string> status)
         {
+            if (revoked) return;
             try
             {
                 if (turn == null || verify == null || !verify() || CheckTurn(turn, DesktopAction.TakeOver) != null)
@@ -170,7 +203,9 @@ namespace IMHelper.App
                 if (turn.Baseline && data.Round.Origin == Origin.Live) data.Round.Origin = Origin.Baseline;
                 current = turn; context = data; recheck = verify; publish = status;
                 active = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop, turn.Stop,
+                    scope.Synthetic ? CancellationToken.None : turn.Scope.PrivacyToken(turn.Identity.Plugin),
                     turn.Identity == null ? CancellationToken.None : turn.Identity.Revoked);
+                if (revoked || active.IsCancellationRequested) { Cancel(); return; }
                 bool observed = engine.Observe(data.Target, data.Round);
                 RefreshCounts();
                 if (!observed || Managed == 0 || turn.Baseline || data.Round.Origin != Origin.Live) return;
@@ -195,13 +230,13 @@ namespace IMHelper.App
 
         internal Pending[] Items()
         {
-            return engine == null || scope.Stop.IsCancellationRequested ? new Pending[0] : engine.Inbox()
+            return engine == null || !Accessible ? new Pending[0] : engine.Inbox()
                 .Where(item => item.Target.Chat == scope.Contact && item.Target.Group == scope.Group).ToArray();
         }
 
         private void Cancel()
         {
-            var old = active; active = null;
+            var old = Interlocked.Exchange(ref active, null);
             if (old != null) { try { old.Cancel(); } finally { old.Dispose(); } }
         }
 

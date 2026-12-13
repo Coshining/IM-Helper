@@ -18,7 +18,7 @@ namespace IMHelper.Decisions
             internal DateTime Start, End, Due, Approved;
             internal int Count;
             internal Topic Allowed;
-            internal bool Eligible, Personal;
+            internal bool Eligible, Personal, Revoked;
             internal Guid Intent;
             internal Authority Source;
             internal Session(Cursor record) { Record = record; State = record.Status; }
@@ -99,7 +99,7 @@ namespace IMHelper.Decisions
                     Freeze(session, "等待安全桌面超时");
                 if (session.Visible != null && now >= session.Visible.ExpiresUtc)
                     session.Invalidate("预览已过期，需重新核对", false);
-                if (paused.HasValue) continue;
+                if (paused.HasValue || session.Revoked) continue;
                 foreach (Pending item in session.Record.Items)
                 {
                     if (item.Reminded || now < item.CreatedUtc.AddMinutes(5)) continue;
@@ -129,7 +129,7 @@ namespace IMHelper.Decisions
             return Run(() =>
             {
                 Session session;
-                if (paused.HasValue || !sessions.TryGetValue(chat, out session)) return null;
+                if (paused.HasValue || !sessions.TryGetValue(chat, out session) || session.Revoked) return null;
                 return new Snapshot { Target = session.Target, Status = session.State, Reason = session.Reason,
                     Preview = session.Visible, DueUtc = session.Due, Intent = session.Intent, ManagedUntilUtc = session.End };
             });
@@ -137,7 +137,7 @@ namespace IMHelper.Decisions
 
         public Pending[] Inbox()
         {
-            return Run(() => paused.HasValue ? new Pending[0] : sessions.Values.SelectMany(session => session.Record.Items)
+            return Run(() => paused.HasValue ? new Pending[0] : sessions.Values.Where(session => !session.Revoked).SelectMany(session => session.Record.Items)
                 .Select(item => item.Copy()).ToArray());
         }
 
@@ -150,7 +150,7 @@ namespace IMHelper.Decisions
         private Session Current(Stamp target)
         {
             Session session;
-            return !paused.HasValue && sessions.TryGetValue(target.Chat, out session) && session.Target.Matches(target)
+            return !paused.HasValue && sessions.TryGetValue(target.Chat, out session) && !session.Revoked && session.Target.Matches(target)
                 ? session : null;
         }
 
@@ -166,6 +166,7 @@ namespace IMHelper.Decisions
             if (item == null)
             {
                 item = new Pending { Id = Guid.NewGuid(), CreatedUtc = now, Matter = turn.Matter,
+                    OwnerPlugin = turn.SourcePlugin, OwnerSynthetic = turn.Synthetic,
                     InitialRound = session.Target.Round, SourceId = turn.SourceId, InitialTrigger = turn.WholeRound,
                     Question = Question(turn, reason), Reason = reason };
                 items.Add(item);
@@ -216,7 +217,7 @@ namespace IMHelper.Decisions
             {
                 Session session;
                 if (paused.HasValue || !Enum.IsDefined(typeof(Choice), choice) ||
-                    !sessions.TryGetValue(item.Target.Chat, out session)) return false;
+                    !sessions.TryGetValue(item.Target.Chat, out session) || session.Revoked) return false;
                 var found = session.Record.Items.Find(entry => entry.Id == item.Id && entry.Revision == item.Revision);
                 if (found == null) return false;
                 session.Invalidate("本人接管", true);

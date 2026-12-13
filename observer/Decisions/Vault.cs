@@ -63,21 +63,30 @@ namespace IMHelper.Decisions
                 return BitConverter.ToString(sha.ComputeHash(new UTF8Encoding(false, true).GetBytes(text))).Replace("-", "");
         }
 
-        internal Vault(string directory, string account, DateTime now)
+        internal static string FilePath(string directory, string account)
+        {
+            return Path.Combine(Path.GetFullPath(directory), Hash(account) + ".dpapi");
+        }
+
+        internal Ledger ReadDisk()
+        {
+            byte[] bytes = ProtectedData.Unprotect(File.ReadAllBytes(path), entropy, DataProtectionScope.CurrentUser);
+            using (var stream = new MemoryStream(bytes)) return (Ledger)serializer.ReadObject(stream);
+        }
+
+        internal Vault(string directory, string account, DateTime now, bool maintenance = false)
         {
             if (String.IsNullOrWhiteSpace(account)) throw new ArgumentException("缺少账号");
-            path = Path.Combine(Directory.CreateDirectory(directory).FullName, Hash(account) + ".dpapi");
+            if (!maintenance) Directory.CreateDirectory(directory);
+            path = FilePath(directory, account);
             entropy = Encoding.UTF8.GetBytes("IMHelper.Decisions.v1:" + account);
             lease = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             try
             {
-                try
-                {
-                    byte[] bytes = ProtectedData.Unprotect(File.ReadAllBytes(path), entropy, DataProtectionScope.CurrentUser);
-                    using (var stream = new MemoryStream(bytes)) Data = (Ledger)serializer.ReadObject(stream);
-                }
-                catch (FileNotFoundException) { Data = new Ledger { Account = account }; }
+                try { Data = ReadDisk(); }
+                catch (FileNotFoundException) { if (maintenance) throw; Data = new Ledger { Account = account }; }
                 if (Data.Account != account) throw new InvalidDataException("账号不匹配");
+                if (maintenance) return;
                 foreach (var cursor in Data.Chats.Values)
                 {
                     if (cursor.Latest.Account != account) throw new InvalidDataException("会话账号不匹配");
