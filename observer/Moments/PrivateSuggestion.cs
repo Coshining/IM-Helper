@@ -42,7 +42,8 @@ namespace IMHelper.Moments
         {
             this.scope = scope; this.observed = observed; original = turn;
             this.book = book; source = post;
-            lifetime = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop, turn.Stop, turn.Identity.Revoked);
+            lifetime = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop, turn.Stop, turn.Identity.Revoked,
+                scope.PrivacyToken(turn.Identity.Plugin));
             stopped = lifetime.Token;
             var remaining = post.First.AddDays(7) - DateTime.Now;
             lifetime.CancelAfter(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
@@ -51,6 +52,7 @@ namespace IMHelper.Moments
         }
 
         internal CancellationToken Stop { get { return stopped; } }
+        internal VerifiedIdentity Owner { get { return request.Identity; } }
         internal bool Started { get { return started; } }
 
         internal bool Valid(Book currentBook, Post selected)
@@ -86,10 +88,12 @@ namespace IMHelper.Moments
             return result;
         }
 
-        public void Dispose()
+        internal void Cancel()
         {
-            lifetime.Cancel(); lifetime.Dispose();
+            if (!stopped.IsCancellationRequested) lifetime.Cancel();
         }
+
+        public void Dispose() { Cancel(); lifetime.Dispose(); }
     }
 }
 #endif

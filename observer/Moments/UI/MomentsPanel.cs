@@ -15,7 +15,7 @@ namespace IMHelper.Moments
         readonly string account, contact;
         readonly bool group, synthetic;
         readonly CancellationToken stop;
-        readonly Vault vault;
+        internal readonly MomentsAccess Access;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 3000 };
         readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill };
         readonly Label state = new Label { Dock = DockStyle.Top, Height = 56, UseMnemonic = false, Padding = new Padding(8) };
@@ -25,16 +25,18 @@ namespace IMHelper.Moments
         DateTime due;
         bool locked, failed;
 
-        internal MomentsPanel(string account, string contact, bool group, bool synthetic, CancellationToken stop, DesktopGate gate)
+        internal MomentsPanel(string account, string contact, bool group, bool synthetic, CancellationToken stop, DesktopGate gate,
+            DesktopScope scope = null)
         {
             this.account = account; this.contact = contact; this.group = group; this.synthetic = synthetic;
-            this.stop = stop; this.gate = gate;
-            if (stop.IsCancellationRequested) return;
-            if (!synthetic) vault = new Vault(Vault.Root(), account);
+            Access = new MomentsAccess(account, stop, scope);
+            this.stop = Access.Stop; this.gate = gate;
+            if (this.stop.IsCancellationRequested) return;
             try
             {
-                book = synthetic ? new Book() : vault.Read();
-                if (book.Advance(DateTime.Now)) vault.Write(book);
+                book = synthetic ? new Book() : Access.Open(Vault.Root());
+                if (book.Advance(DateTime.Now)) Access.Write(book);
+                this.stop.ThrowIfCancellationRequested();
                 Controls.Add(tabs); Controls.Add(state);
                 BuildList(); BuildReports(); BuildSettings();
                 tabs.SelectedIndex = book.Rules.Enabled ? 0 : 2;
@@ -43,7 +45,12 @@ namespace IMHelper.Moments
                 if (!synthetic)
                 {
                     SystemEvents.SessionSwitch += Switch;
-                    timer.Tick += (sender, args) => Tick();
+                    timer.Tick += (sender, args) => {
+                        if (Access.Allowed) { Tick(); return; }
+                        Cancel(); ClearDraft(); timer.Stop(); tabs.Visible = false;
+                        if (tray != null) tray.Visible = false;
+                        state.Text = "当前访问已撤销";
+                    };
                     timer.Start();
                 }
             }
@@ -70,12 +77,12 @@ namespace IMHelper.Moments
                 Cancel(); RevokeSuggestion(); timer.Dispose();
                 if (!synthetic) SystemEvents.SessionSwitch -= Switch;
                 if (tray != null) tray.Dispose();
-                if (vault != null) vault.Dispose();
+                if (Access != null) Access.Dispose();
             }
             base.Dispose(disposing);
         }
 
-        bool Active { get { return !IsDisposed && !locked && !failed && !stop.IsCancellationRequested; } }
+        bool Active { get { return !IsDisposed && !locked && !failed && Access.Allowed; } }
 
         void Status()
         {
@@ -91,7 +98,7 @@ namespace IMHelper.Moments
             if (!preserveEdits || !book.Rules.Enabled || current == null || !book.Posts.Contains(current)) ClearDraft();
             try
             {
-                if (!synthetic) vault.Write(book);
+                if (!synthetic) Access.Write(book);
             }
             catch (Exception)
             {

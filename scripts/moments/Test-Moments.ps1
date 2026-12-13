@@ -24,6 +24,7 @@ try {
     $files = @(Get-ChildItem -LiteralPath ($modules + @($PSScriptRoot)) -Recurse -File -Filter '*.cs' | ForEach-Object FullName)
     $files += @('App/DesktopGate','App/Ports','App/ConsoleWindow','Timeline','Windows/Desktop','Windows/Weixin','Observation/WindowLifetime','Audit') | ForEach-Object { Join-Path $root "observer/$_.cs" }
     $files += @('Diagnostics/LogRetention','Diagnostics/RetentionPolicy') | ForEach-Object { Join-Path $root "observer/$_.cs" }
+    $files += Join-Path $root 'observer/App/Privacy/Revocation.cs'
     $files += @('DesktopRegistration','IPrivacyCleaner','PrivacyRegistry','PrivacyTarget','Bindings/Moments') | ForEach-Object { Join-Path $root "observer/Privacy/$_.cs" }
     $exe = Join-Path $bin 'Checks.exe'
     & "$framework/csc.exe" /nologo /define:IMHELPER_APP /langversion:5 /codepage:65001 /warnaserror /platform:x64 /r:System.Net.Http.dll /r:System.Security.dll /r:System.Runtime.Serialization.dll "/out:$exe" @refs @files

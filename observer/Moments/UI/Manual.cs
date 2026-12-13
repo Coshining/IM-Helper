@@ -10,26 +10,27 @@ namespace IMHelper.Moments
         PrivateSuggestion suggestion;
         CancellationTokenRegistration revoked;
 
-        internal void Attach(DesktopScope scope, WeakReference<DesktopTurn> observed)
+        internal void Attach(DesktopScope scope, WeakReference<DesktopTurn> observed, Func<bool> allowed = null)
         {
+            var ui = SynchronizationContext.Current ?? new System.Windows.Forms.WindowsFormsSynchronizationContext();
+            int uiThread = Thread.CurrentThread.ManagedThreadId;
             verified.Enabled = !group && !synthetic;
             verified.CheckedChanged += delegate {
                 if (!verified.Checked) { if (suggestion != null) ClearDraft(); return; }
                 if (!Active) return;
-                try { suggestion = PrivateSuggestion.Confirm(scope, observed, book, current, true); }
+                try { suggestion = PrivateSuggestion.Confirm(scope, observed, book, current, allowed == null || allowed()); }
                 catch (Exception) { suggestion = null; }
-                if (suggestion == null)
+                if (suggestion == null || !Access.Track(suggestion, allowed))
                 {
-                    verified.Checked = false;
+                    ClearDraft();
                     state.Text = "需要同账号已核验的微信私聊，以及已完整检查的文字动态";
                     return;
                 }
                 var bound = suggestion;
                 revoked = bound.Stop.Register(() => {
-                    if (IsDisposed || Disposing) return;
-                    Action clear = () => { if (suggestion == bound && !IsDisposed) ClearDraft(); };
-                    if (!InvokeRequired) clear();
-                    else try { BeginInvoke(clear); } catch (InvalidOperationException) { }
+                    Action clear = () => { if (suggestion == bound && !IsDisposed && !Disposing) ClearDraft(); };
+                    if (Thread.CurrentThread.ManagedThreadId == uiThread) clear();
+                    else ui.Post(ignored => clear(), null);
                 });
             };
         }
@@ -41,6 +42,7 @@ namespace IMHelper.Moments
             suggestion = null;
             revoked.Dispose();
             old.Dispose();
+            Access.Forget(old);
         }
 
         partial void ValidateSuggestion()

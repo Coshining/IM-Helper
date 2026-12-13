@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
 using IMHelper.App;
 using IMHelper.Moments;
 using IMHelper.Privacy;
@@ -26,6 +28,8 @@ static partial class Checks
         var modules = new DesktopModules();
         var registry = new PrivacyRegistry();
         modules.BindPrivacy(registry);
+        foreach (PrivacyModule module in Enum.GetValues(typeof(PrivacyModule)))
+            if (module != PrivacyModule.Moments) modules.RegisterPrivacyDrain(module, ignored => true);
         var pair = registry.Find(PrivacyModule.Moments);
         var account = PrivacyTarget.ForAccount("weixin", "合成甲");
         var other = PrivacyTarget.ForAccount("weixin", "合成乙");
@@ -67,5 +71,58 @@ static partial class Checks
                 kept.Marks.Count == book.Marks.Count && kept.Editions.Single().Items(kept).Length == 2, "保留动态、日报、去重");
         }
         Check(inventory.Read(account).Artifacts.Count == 0 && inventory.Read(other).Artifacts.Count == 0, "核销及隔离");
+        using (var session = new CancellationTokenSource())
+        using (var left = new MomentsPanel(account.Account, "甲", false, true, session.Token, modules.Gate))
+        using (var right = new MomentsPanel(account.Account, "乙", false, true, session.Token, modules.Gate))
+        {
+            var one = left.LinkSample(modules, book);
+            var two = right.LinkSample(modules, book);
+            Check(modules.RevokeMomentsPrivacy(PrivacyTarget.ForGroup("weixin", account.Account, "甲")) &&
+                modules.RevokeMomentsPrivacy(PrivacyTarget.ForDrill("weixin", account.Account, "甲")) &&
+                modules.RevokeMomentsPrivacy(PrivacyTarget.ForSession("other", account.Account, "甲")) &&
+                modules.RevokeMomentsPrivacy(PrivacyTarget.ForSession("weixin", other.Account, "甲")) &&
+                !one.IsCancellationRequested && !two.IsCancellationRequested, "群、演练、插件、账号隔离");
+            var target = PrivacyTarget.ForSession("weixin", account.Account, "甲");
+            Check(Task.Run(() => modules.DrainPrivacy(target)).Result && one.IsCancellationRequested && !two.IsCancellationRequested,
+                "撤销回执核对会话范围");
+            Application.DoEvents();
+            Check(left.NoDraft && !right.NoDraft, "会话撤销且保留其他联系人");
+            Check(modules.RevokeMomentsPrivacy(target) && !modules.MomentsAllowed(account.Account, "甲") &&
+                modules.MomentsAllowed(account.Account, "乙") && modules.MomentsAllowed(account.Account, null), "拒绝重新关联");
+            Check(book.Posts.Count == 2 && book.Editions.Single().Items(book).Length == 2, "会话撤销不影响动态和日报");
+            var held = right.Access.Open(root);
+            Check(Task.Run(() => modules.DrainPrivacy(account)).Result && two.IsCancellationRequested &&
+                !modules.MomentsAllowed(account.Account, null), "账号同步撤销");
+            Application.DoEvents();
+            Check(right.NoDraft && inventory.Read(account).Revision == held.Revision, "释放库锁且不回填");
+            try { right.Access.Write(held); throw new Exception("撤销后仍可写入"); }
+            catch (OperationCanceledException) { Check(true, "阻止撤销后写盘"); }
+        }
+    }
+}
+
+namespace IMHelper.Moments
+{
+    internal sealed partial class MomentsPanel
+    {
+        internal bool NoDraft { get { return suggestion == null && draft.Text == "" && !draft.CanUndo && !verified.Checked; } }
+
+        internal CancellationToken LinkSample(DesktopModules modules, Book sample)
+        {
+            modules.TrackMoments(this);
+            var scope = new DesktopScope(account, contact, false, false, stop);
+            var turn = new DesktopTurn(scope, IntPtr.Zero, 1, new Snapshot(contact, new Bubble(false, "模拟")), stop, false);
+            turn.Identity = new VerifiedIdentity("weixin", account, contact, false, "", 1, 1, 1, stop, () => true);
+            book = sample;
+            var post = book.Posts.First();
+            var previous = post.First;
+            post.First = DateTime.Now;
+            RefreshViews();
+            Attach(scope, new WeakReference<DesktopTurn>(turn), () => modules.MomentsAllowed(account, contact));
+            verified.Checked = true;
+            post.First = previous;
+            draft.Text = "合成草稿";
+            return suggestion.Stop;
+        }
     }
 }

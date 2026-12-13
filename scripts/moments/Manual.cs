@@ -79,6 +79,21 @@ static partial class Checks
                 seen.SetTarget(turn); post.First = now;
                 if (book.Posts.Count == 0) book.Posts.Add(post);
             }
+            using (var privacy = new CancellationTokenSource())
+            {
+                scope.Protect(plugin => plugin == "weixin" ? privacy.Token : new CancellationToken(true));
+                turn.Identity = new VerifiedIdentity("weixin", scope.Account, scope.Contact, false, "", 1, 2, 2,
+                    scope.Stop, () => true);
+                using (var grant = confirm())
+                {
+                    var fake = new FakeReplies();
+                    var pending = grant.Generate(null, fake.Create);
+                    privacy.Cancel();
+                    Check(fake.Turn.Stop.IsCancellationRequested && confirm() == null, "隐私令牌中止且禁止重绑");
+                    fake.Result.SetResult(response);
+                    Check(pending.Result == null, "拒绝清理后的回写");
+                }
+            }
         }
     }
 }

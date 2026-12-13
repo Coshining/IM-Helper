@@ -10,9 +10,39 @@ namespace IMHelper.App
 {
     internal sealed partial class DesktopModules
     {
+        readonly Dictionary<string, PrivacyTarget> deniedMoments = new Dictionary<string, PrivacyTarget>();
+
         partial void BindMomentsPrivacy(IPrivacyRegistration registry)
         {
             registry.Register(new MomentsCleaner(Vault.Root), new MomentsInventory(Vault.Root));
+            RegisterPrivacyDrain(PrivacyModule.Moments, RevokeMomentsPrivacy);
+            MomentsAllowed = (account, contact) => {
+                var exact = contact == null ? PrivacyTarget.ForAccount("weixin", account) :
+                    PrivacyTarget.ForSession("weixin", account, contact);
+                lock (deniedMoments) return !deniedMoments.Values.Any(target => target.Covers(exact));
+            };
+        }
+
+        internal bool RevokeMomentsPrivacy(PrivacyTarget target)
+        {
+            if (target == null) return false;
+            target.Validate();
+            if (target.PluginId != "weixin" || target.Synthetic || target.Group) return true;
+            lock (deniedMoments) deniedMoments[target.ScopeKey()] = target;
+            MomentsAccess[] grants;
+            lock (momentsAccess) grants = momentsAccess.ToArray();
+            bool cleared = true;
+            foreach (var grant in grants)
+            {
+                try
+                {
+                    cleared &= grant.RevokeMatching(identity => !identity.Group && target.Covers(
+                        PrivacyTarget.ForSession(identity.Plugin, identity.Account, identity.Contact)),
+                        account => target.Covers(PrivacyTarget.ForAccount("weixin", account)));
+                }
+                catch (Exception) { cleared = false; }
+            }
+            return cleared;
         }
     }
 
