@@ -44,7 +44,7 @@ namespace IMHelper.Memory
             return File.Exists(Path.Combine(UserDirectory(root), key + ".imh"));
         }
 
-        internal Vault(string root)
+        internal Vault(string root, bool recoverPending = true)
         {
             directory = UserDirectory(root);
             Directory.CreateDirectory(directory);
@@ -52,12 +52,17 @@ namespace IMHelper.Memory
                               FileAccess.ReadWrite, FileShare.None);
             try
             {
-                foreach (string file in Directory.GetFiles(directory, "*.imh.pending")) File.Delete(file);
+                if (recoverPending)
+                    foreach (string file in Directory.GetFiles(directory, "*.imh.pending")) File.Delete(file);
             }
             catch { Dispose(); throw; }
         }
 
         internal string[] Files() { return Directory.GetFiles(directory, "*.imh"); }
+        internal bool HasPending(string key)
+        {
+            return Directory.GetFiles(directory, key + ".imh.pending").Length != 0;
+        }
         string Location(string key) { return Path.Combine(directory, key + ".imh"); }
         internal void Delete(string key) { File.Delete(Location(key)); }
         public void Dispose() { owner.Dispose(); }

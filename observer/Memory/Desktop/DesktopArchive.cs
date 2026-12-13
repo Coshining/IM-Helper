@@ -41,6 +41,18 @@ namespace IMHelper.Memory
     internal sealed partial class Archive
     {
         [DataMember] internal bool AllowHistory, AllowProfile;
+        [DataMember] internal bool NotesOnly;
+
+        internal void RetainIndependentNotes()
+        {
+            Items.RemoveAll(item => item.Kind != MemoryKind.Note);
+            Rows.Clear();
+            Title = null;
+            AllowHistory = AllowProfile = HasGap = false;
+            Sequence = baselineSequence = baselinePosition = 0;
+            NotesOnly = true;
+            Revision = Guid.NewGuid();
+        }
     }
 
     public sealed partial class MemoryService

@@ -10,6 +10,7 @@ namespace IMHelper.App
         internal Func<DesktopTurn, VerifiedChatTitle> MemoryTitleProvider { get; set; }
         internal event Action<DesktopTurn, MergeResult> MemoryMerged;
         internal event Action<DesktopScope, TitleRefusal> MemoryTitleRejected;
+        private MemoryBridge RegisteredMemory { get; set; }
 
         partial void RegisterMemory()
         {
@@ -20,6 +21,7 @@ namespace IMHelper.App
 
         private void WireMemory(MemoryBridge bridge)
         {
+            RegisteredMemory = bridge;
             bridge.Invalidated += InvalidateContext;
             bridge.ResolveTitle = turn => MemoryTitleProvider == null ? null : MemoryTitleProvider(turn);
             bridge.Merged += (turn, result) =>

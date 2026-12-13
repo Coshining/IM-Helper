@@ -1,6 +1,7 @@
 ﻿#requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Desktop)
+param([switch]$Desktop,[switch]$Privacy)
+if ($Privacy) { $Desktop = $true }
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -22,6 +23,9 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using IMHelper.Memory;
+#if MEMORY_PRIVACY
+using IMHelper.Privacy;
+#endif
 #if IMHELPER_APP
 using System.Threading;
 using System.Threading.Tasks;
@@ -38,6 +42,10 @@ internal static class Audit
 }
 namespace IMHelper.App
 {
+    internal interface IDecisionFeed
+    {
+        void Incoming(DesktopTurn turn, Func<bool> recheck, Action<string> status);
+    }
     internal sealed partial class DesktopModules
     {
         internal DesktopModules(MemoryBridge bridge)
@@ -530,6 +538,74 @@ static class MemoryChecks
         }
     }
 #endif
+#if MEMORY_PRIVACY
+    static void Cleanup(string path)
+    {
+        var bridge = new MemoryBridge(path);
+        var app = new DesktopModules(bridge);
+        var registry = new PrivacyRegistry();
+        app.BindPrivacy(registry);
+        var pair = registry.Find(PrivacyModule.Memory);
+        Check(pair != null && !Directory.Exists(path),"lazy registration");
+        var target = PrivacyTarget.ForSession("test","a","id");
+        var group = PrivacyTarget.ForGroup("test","a","id");
+        Check(pair.Cleaner.Supports(target) && pair.Cleaner.Supports(group) &&
+            !pair.Cleaner.Supports(PrivacyTarget.ForAccount("test","a")) &&
+            !pair.Cleaner.Supports(PrivacyTarget.ForDrill("test","a","id")),"exact scopes");
+        var empty = pair.Inventory.Read(target);
+        Check(empty != null && empty.Revision != Guid.Empty && empty.Artifacts.Count == 0,"empty proof");
+        using (var stop = new CancellationTokenSource())
+        {
+            var scope = new DesktopScope("a","id",false,false,stop.Token);
+            var other = new DesktopScope("a","id",true,false,stop.Token);
+            using (var record = new DesktopArchive(path,other,"test","同名",true))
+                record.Service.Merge(record.Chat,Capture.Baseline,true,Peer("群聊"));
+            using (var record = new DesktopArchive(path,scope,"test","同名",true))
+            {
+                record.Service.Consent(record.Chat,true,true);
+                record.Service.Merge(record.Chat,Capture.Baseline,true,Peer("证据"));
+                var source = record.Service.ReadHistory(record.Chat).Messages.Single().Id;
+                record.Service.Remember(record.Chat,MemoryKind.Fact,"主题","内容",new[]{source});
+                record.Service.Remember(record.Chat,MemoryKind.Note,"备注","独立");
+            }
+            var before = pair.Inventory.Read(target);
+            Check(before.Artifacts.Count == 2 && before.Artifacts.All(item=>item.Owner.SameAs(target)),"owned artifacts");
+            Check(pair.Inventory.Read(PrivacyTarget.ForSession("other","a","id")).Artifacts.Count == 0 &&
+                pair.Inventory.Read(PrivacyTarget.ForSession("test","b","id")).Artifacts.Count == 0 &&
+                pair.Inventory.Read(PrivacyTarget.ForSession("test","a","other")).Artifacts.Count == 0,"scope isolation");
+            var ticket = Guid.NewGuid();
+            Func<CleanupInventory,CleanupExecutionContext> context = snapshot=>new CleanupExecutionContext(snapshot,ticket,DateTimeOffset.UtcNow,stop.Token);
+            byte[] exported;
+            using (var record = new DesktopArchive(path,scope,"test","同名",false))
+            {
+                record.Service.Remember(record.Chat,MemoryKind.Note,"第二项","独立");
+                exported = record.Service.ExportEncrypted(record.Chat);
+            }
+            Reject(()=>pair.Cleaner.Clean(context(before)),"stale revision");
+            var current = pair.Inventory.Read(target);
+            Check(current.Artifacts.Select(item=>item.Id).SequenceEqual(before.Artifacts.Select(item=>item.Id)),"stable IDs");
+            Reject(()=>pair.Cleaner.Clean(context(new CleanupInventory(target,PrivacyModule.Memory,current.Revision,
+                current.Artifacts.Take(1),current.Cloud))),"partial list");
+            Reject(()=>pair.Cleaner.Clean(context(new CleanupInventory(target,PrivacyModule.Memory,current.Revision,
+                current.Artifacts.Select(item=>new OwnedArtifact(group,item.Kind,item.Id)),current.Cloud))),"wrong owner");
+            pair.Cleaner.Clean(context(current));
+            var after = pair.Inventory.Read(target);
+            Check(after.Artifacts.Count == 0 && after.Revision != current.Revision,"reread after clean");
+            pair.Cleaner.Clean(context(after));
+            using (var record = new DesktopArchive(path,scope,"test",null,false))
+            {
+                Check(record.Service.ReadHistory(record.Chat).Messages.Length == 0 && record.Service.ReadProfile(record.Chat).Length == 2 &&
+                    record.Service.ReadProfile(record.Chat).All(entry=>entry.Item.Kind == MemoryKind.Note),"notes only");
+                Check(!record.Service.Allowed(record.Chat,false) && !record.Service.Allowed(record.Chat,true),"no permissions");
+                Check(record.Service.InspectExport(record.Chat.Scope,"id",exported).History.Messages.Length == 1,"export unaffected");
+            }
+            var groupSnapshot = pair.Inventory.Read(group);
+            Check(groupSnapshot.Artifacts.Count == 1,"other group retained");
+            pair.Cleaner.Clean(context(groupSnapshot));
+            Check(pair.Inventory.Read(group).Artifacts.Count == 0,"group cleaned");
+        }
+    }
+#endif
     [STAThread]
     static int Main(string[] args)
     {
@@ -549,6 +625,9 @@ static class MemoryChecks
             CheckPositions(Path.Combine(args[0],"anchors"));
             Desktop(Path.Combine(args[0],"desktop"));
             RevokeDuringReply(Path.Combine(args[0],"revoke"));
+#if MEMORY_PRIVACY
+            Cleanup(Path.Combine(args[0],"privacy"));
+#endif
 #endif
             Console.WriteLine(count);
             return 0;
@@ -562,16 +641,22 @@ static class MemoryChecks
 }
 '@
 try {
-    $name = if ($Desktop) { 'MemoryDesktopChecks' } else { 'MemoryChecks' }
+    $name = if ($Privacy) { 'MemoryPrivacyChecks' } elseif ($Desktop) { 'MemoryDesktopChecks' } else { 'MemoryChecks' }
     $entry = Join-Path $bin "$name.cs"
     $exe = Join-Path $bin "$name.exe"
     Set-Content -LiteralPath $entry -Value $checks -Encoding UTF8
     $source = Join-Path $root 'observer/Memory'
     $files = @($entry)
+    if ($Privacy) {
+        $files += '/define:MEMORY_PRIVACY'
+        foreach ($file in 'DesktopRegistration','IPrivacyCleaner','PrivacyRegistry','PrivacyTarget','Bindings/Memory') {
+            $files += Join-Path $root "observer/Privacy/$file.cs"
+        }
+    }
     if ($Desktop) {
         $files += '/define:IMHELPER_APP'
         foreach ($file in 'App/Ports.cs','App/ConsoleWindow.cs','App/DesktopGate.cs','Timeline.cs',
-            'App/ReplyPane.cs','Decisions/Desktop/WritePort.cs','Decisions/Contracts.cs','Decisions/Policy.cs','Decisions/Vault.cs',
+            'App/ReplyPane.cs',
             'Replies/ReplyContext.cs','Replies/ReplyPreview.cs','Replies/ReplyStore.cs','Replies/ReplyResult.cs',
             'Replies/CloudReplyService.cs') {
             $files += Join-Path $root "observer/$file"
