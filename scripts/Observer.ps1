@@ -35,7 +35,7 @@ function Build-Observer {
     $refs += @('System.Security','System.Runtime.Serialization','System.IO.Compression',
         'System.IO.Compression.FileSystem','System.Xml.Linq','System.Net.Http') | ForEach-Object { "/r:$_.dll" }
     $sources = @(Get-ChildItem -Path 'observer' -Filter '*.cs' -Recurse -File | ForEach-Object FullName)
-    & "$framework/csc.exe" /nologo /langversion:5 /codepage:65001 /target:winexe /platform:x64 /warnaserror "/out:$exe" @refs @sources
+    & "$framework/csc.exe" /nologo /define:IMHELPER_APP /langversion:5 /codepage:65001 /target:winexe /platform:x64 /warnaserror "/out:$exe" @refs @sources
     if ($LASTEXITCODE) { throw 'Observer build failed' }
 }
 
