@@ -4,7 +4,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 
-internal sealed class ActionChecks : IDisposable
+internal sealed partial class ActionChecks : IDisposable
 {
     private static readonly FieldInfo Pending = typeof(Watch).GetField("pending", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly Rectangle Slot = new Rectangle(908, 50, 360, 640);
@@ -16,17 +16,24 @@ internal sealed class ActionChecks : IDisposable
     private readonly int generation;
     private readonly Snapshot preview;
 
-    private ActionChecks()
+    private ActionChecks(bool bound = false)
     {
         Desktop.Layers.Clear();
         Desktop.Layers.Add(main);
         Desktop.Foreground = main.Target.Handle;
+#if BINDING
+        watch = new Watch(main.Target, false, bound ? proof : null);
+#else
         watch = new Watch(main.Target, false);
+#endif
         Tick();
         Tick();
         generation = watch.Generation;
         preview = watch.Preview;
         if (preview == null) throw new InvalidOperationException("prime");
+#if BINDING
+        if (bound) proof.Bind(main, generation, preview);
+#endif
     }
 
     private void Tick(bool wait = true)
@@ -157,6 +164,9 @@ internal sealed class ActionChecks : IDisposable
             using (var test = new ActionChecks()) test.Late(true);
             using (var test = new ActionChecks()) test.InterruptPending();
             Console.WriteLine("actions pass={0} fail={1}", passed, failed);
+#if BINDING
+            RunBinding();
+#endif
 #if EDGE
             if (!HostChecks.Run()) return 2;
 #endif

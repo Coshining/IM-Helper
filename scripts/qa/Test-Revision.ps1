@@ -132,6 +132,11 @@ try {
         $extra = @($files | Where-Object { (Split-Path -Leaf $_) -ne 'ReplayDesktop.cs' })
         $extra += Join-Path $out 'ActionDesktop.cs'
         $extra += Join-Path $PSScriptRoot 'ActionChecks.cs'
+        if ((Source 'Watch.cs').Contains('interface IObservationBinding')) {
+            $options += '/define:BINDING'
+            $extra += Join-Path $PSScriptRoot 'dispatch/BindingChecks.cs'
+            Report 'binding=synthetic-surface-generation-snapshot'
+        }
         if (($app -contains $lifetime) -and (Source 'Host.cs') -match 'edge\.Fold\(') {
             $options += '/define:EDGE'
             $extra += Join-Path $PSScriptRoot 'HostChecks.cs'
