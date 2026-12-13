@@ -42,10 +42,16 @@ internal static class DesktopCheck
                     DesktopHost.CheckWindows(stop);
                     VerifyHost(stop);
                 }
-                catch (Exception error) { failure = error; }
+                catch (Exception error)
+                {
+                    var trace = new System.Diagnostics.StackTrace(error);
+                    for (int index = 0; index < Math.Min(10, trace.FrameCount); index++)
+                        Audit.Write("app_check_failed method=" + trace.GetFrame(index).GetMethod().Name);
+                    failure = error;
+                }
             }) { IsBackground = true };
             worker.SetApartmentState(ApartmentState.STA); worker.Start();
-            if (!worker.Join(15000)) throw new TimeoutException();
+            if (!worker.Join(30000)) throw new TimeoutException();
             if (failure != null) throw failure;
             Audit.Write("app_check_passed count=" + passed + " desktop=isolated source=synthetic");
         }

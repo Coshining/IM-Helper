@@ -32,6 +32,7 @@ namespace IMHelper.App
         private bool busy, second, updating, ownsRound;
         private readonly System.Windows.Forms.Timer merge = new System.Windows.Forms.Timer { Interval = 50 };
         private readonly Func<long> milliseconds;
+        private readonly bool manualClock;
         private long firstArrival, due;
         private bool scheduled;
 
@@ -39,6 +40,7 @@ namespace IMHelper.App
         {
             this.modules = modules;
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            manualClock = clock != null;
             milliseconds = clock ?? (() => elapsed.ElapsedMilliseconds);
             merge.Tick += delegate { PreviewDue(); };
             Font = new Font("Microsoft YaHei UI", 9.5f);
@@ -142,7 +144,8 @@ namespace IMHelper.App
                     long now = milliseconds();
                     if (!extend) firstArrival = now;
                     due = Math.Min(now + 1500, firstArrival + 5000);
-                    scheduled = true; merge.Start();
+                    scheduled = true;
+                    if (!manualClock) merge.Start();
                     Feedback.Text = "正在合并连续来信，稍后仅在本机生成预览。";
                 }
             }
