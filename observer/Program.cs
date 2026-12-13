@@ -14,6 +14,7 @@ internal static class Program
             {
                 if (!created || args.Length != 1) return 2;
                 if (args[0] == "Discover") Weixin.Report();
+                else if (args[0] == "Test") StateChecks.Run();
                 else return 2;
                 return 0;
             }
