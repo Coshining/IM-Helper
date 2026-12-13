@@ -30,7 +30,7 @@ internal static partial class Probe
         using (var scenario = new Scenario("pane"))
         {
             object desktop = New("DesktopModules");
-            desktop.GetType().GetProperty("Actions", Instance).SetValue(desktop, scenario.Adapter, null);
+            desktop.GetType().GetProperty("Actions", Instance).SetValue(desktop, scenario.Actions, null);
             using (var pane = (Control)New("ReplyPane", desktop))
             {
                 var body = (TextBox)Get(pane, "Body");

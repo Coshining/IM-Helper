@@ -58,7 +58,7 @@ try {
     if ($BuildOnly) { Report 'mode=build-only'; exit 0 }
     $probe = Join-Path (Split-Path -Parent $app) 'Acceptance.exe'
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    $files = @(Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.cs' | Sort-Object Name | ForEach-Object FullName)
+    $files = @(Get-ChildItem -LiteralPath (Join-Path $tree 'scripts/acceptance') -File -Filter '*.cs' | Sort-Object Name | ForEach-Object FullName)
     foreach ($file in $files) { Report "suite=$([IO.Path]::GetFileName($file)) sha256=$((Get-FileHash -LiteralPath $file).Hash)" }
     & $compiler /nologo /langversion:5 /codepage:65001 /target:exe /platform:x64 /warnaserror "/reference:$app" "/out:$probe" @files |
         ForEach-Object { if ($_ -match '([\w]+\.cs\(\d+,\d+\)).*(CS\d{4})') { Report "probe=$($Matches[1]) code=$($Matches[2])" } }

@@ -10,7 +10,8 @@ internal static partial class Probe
 {
     private sealed class Scenario : IDisposable, IClock
     {
-        internal readonly object Adapter;
+        internal object Adapter { get { return Route(Alpha); } }
+        internal readonly object Actions;
         internal readonly object Alpha = Scope("alpha");
         internal readonly string Root;
         internal bool Verified = true;
@@ -21,8 +22,15 @@ internal static partial class Probe
         {
             Root = Path.Combine(Environment.CurrentDirectory, ".codex", name);
             UtcNow = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
-            Adapter = New("DesktopAdapter", modules, Root, this);
+            string implementation = Get(modules, "Actions").GetType().Name;
+            Actions = New(implementation, modules, Root, this);
+            if ((string)Get(Actions, "root") != Root) throw new InvalidOperationException();
             if ((string)Get(Adapter, "root") != Root) throw new InvalidOperationException();
+        }
+
+        internal object Route(object scope)
+        {
+            return Actions.GetType().Name == "DecisionRouter" ? Call(Actions, "For", scope) : Actions;
         }
 
         internal DecisionEngine Engine { get { return (DecisionEngine)Get(Adapter, "engine"); } }
@@ -33,14 +41,14 @@ internal static partial class Probe
         {
             UtcNow = UtcNow.AddSeconds(1);
             var turn = Turn(scope ?? Alpha, ++generation, baseline, text);
-            Call(Adapter, "Incoming", turn, (Func<bool>)(() => Verified), null);
+            Call(Actions, "Incoming", turn, (Func<bool>)(() => Verified), null);
             return turn;
         }
 
         internal void Click(object turn, string name, string body = "")
         {
             object action = Enum.Parse(ProductType("DesktopAction"), name);
-            var result = (Task<string>)Call(Adapter, "ExecuteAsync", turn, action, body, (Func<bool>)(() => Verified));
+            var result = (Task<string>)Call(Actions, "ExecuteAsync", turn, action, body, (Func<bool>)(() => Verified));
             if (!result.IsCompleted || result.IsFaulted) throw new InvalidOperationException();
         }
 
@@ -50,19 +58,19 @@ internal static partial class Probe
             if ((int)Get(Adapter, "Managed") != 1) throw new InvalidOperationException();
         }
 
-        internal void Tick(int seconds)
+        internal void Tick(int seconds, object scope = null)
         {
             UtcNow = UtcNow.AddSeconds(seconds);
-            Call(Adapter, "Pulse");
+            Call(Route(scope ?? Alpha), "Pulse");
         }
 
         internal void Reopen()
         {
-            Call(Adapter, "Pause");
+            Call(Actions, "Pause");
             Call(Adapter, "Open", Alpha);
         }
 
-        public void Dispose() { Call(Adapter, "Pause"); }
+        public void Dispose() { Call(Actions, "Pause"); }
     }
 
     private static void Normal()
@@ -79,9 +87,11 @@ internal static partial class Probe
             scenario.Tick(1);
             Operation[] sent = scenario.Sent;
             Check("T06.onlyOneEcho", sent.Length == 1 && sent[0].Source == Authority.Managed && sent[0].Status == Stage.Echoed);
-            scenario.Receive("你好", false, Scope("beta"));
-            scenario.Tick(10);
-            Check("T06.betaNotManaged", scenario.Engine.History("beta").Length == 0 && (int)Get(scenario.Adapter, "Managed") == 0);
+            var beta = Scope("beta");
+            scenario.Receive("你好", false, beta);
+            scenario.Tick(10, beta);
+            Check("T06.betaNotManaged", scenario.Engine.History("beta").Length == 0 && (int)Get(scenario.Route(beta), "Managed") == 0);
+            Check("T06.alphaStillManaged", (int)Get(scenario.Adapter, "Managed") == 1 && scenario.Sent.Length == 1);
         }
     }
 
@@ -128,7 +138,10 @@ internal static partial class Probe
                 Check("T07.defer", scenario.Items.Length == 1 && scenario.Sent.Length == 0);
             }
             scenario.Receive("那价格还能再便宜一点吗？");
+            Check("T07.newDecision", scenario.Sent.Length == 0 && scenario.Items.Any(entry => entry.Trigger.Contains("便宜")));
             scenario.Click(old, "Approve", response);
+            Console.WriteLine("INFO afterStaleEchoes=" + scenario.Sent.Count(op => op.Status == Stage.Echoed));
+            Console.WriteLine("INFO afterStalePending=" + scenario.Items.Length);
             Check("T07.staleApproval", scenario.Sent.Length == 0 && scenario.Items.Any(entry => entry.Trigger.Contains("便宜")));
             scenario.Tick(3600);
             Check("T07.noTimeoutRelease", scenario.Sent.Length == 0 && scenario.Items.Length > 0);

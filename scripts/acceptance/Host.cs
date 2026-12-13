@@ -39,7 +39,7 @@ internal static partial class Probe
         using (var stop = new ManualResetEvent(false))
         {
             object desktop = New("DesktopModules");
-            desktop.GetType().GetProperty("Actions", Instance).SetValue(desktop, scenario.Adapter, null);
+            desktop.GetType().GetProperty("Actions", Instance).SetValue(desktop, scenario.Actions, null);
             using (var host = (ApplicationContext)New("DesktopHost", stop, desktop, true))
             {
                 var console = (Form)Get(host, "Console");
@@ -55,17 +55,19 @@ internal static partial class Probe
                 Check("host.demo", Get(host, "observer") == null && (bool)Get(Get(host, "scope"), "Synthetic") &&
                     ((TextBox)Get(pane, "Body")).Text.Contains("周六"));
                 Command(pane, "Manage").PerformClick();
-                scenario.Tick(1);
+                var first = Get(host, "scope");
+                scenario.Tick(1, first);
                 ((Button)Get(console, "Next")).PerformClick();
                 Check("host.managedCount", status.Text.Contains("托管 1") && ((Label)Get(pane, "Feedback")).Text.Contains("秒"));
                 string previous = title.Text;
                 ((Button)Get(console, "Switch")).PerformClick();
-                scenario.Tick(7);
-                Check("host.switchCancels", title.Text != previous && (int)Get(scenario.Adapter, "Managed") == 0 &&
-                    scenario.Engine.History("小林").Length == 0);
+                scenario.Tick(7, first);
+                var ledger = (IMHelper.Decisions.DecisionEngine)Get(scenario.Route(first), "engine");
+                Check("host.switchCancels", title.Text != previous && (int)Get(scenario.Actions, "Managed") == 0 &&
+                    ledger.History((string)Get(first, "Contact")).Length == 0);
                 ((Button)Get(console, "Next")).PerformClick();
                 ((Button)Get(console, "Next")).PerformClick();
-                Check("host.pendingCount", status.Text.Contains("待办 1") && scenario.Items.Length == 1);
+                Check("host.pendingCount", status.Text.Contains("待办 1") && ledger.Inbox().Length == 1);
                 menu.Items[1].PerformClick();
                 Check("T19.globalPause", Get(host, "scope") == null && Get(pane, "Current") == null &&
                     ((TextBox)Get(pane, "Body")).Text.Length == 0 && status.Text.Contains("重新启用"));
