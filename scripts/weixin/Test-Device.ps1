@@ -19,7 +19,8 @@ try {
     $fx = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
     $refs = @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { '/r:' + (Join-Path $fx "WPF/$_.dll") }
     $sources = @('observer/App/Ports.cs','observer/App/DesktopGate.cs','observer/Decisions/Desktop/WritePort.cs',
-        'observer/Timeline.cs','observer/Replies/ReplyContext.cs','observer/Replies/ReplyPreview.cs',
+        'observer/Timeline.cs','observer/Audit.cs','observer/Windows/Weixin.cs','observer/Windows/Desktop.cs',
+        'observer/Observation/WindowLifetime.cs','observer/Replies/ReplyContext.cs','observer/Replies/ReplyPreview.cs',
         'observer/Replies/ReplyStore.cs','observer/Replies/CloudReplyService.cs','observer/Replies/ReplyResult.cs',
         'observer/Decisions/Contracts.cs','observer/Decisions/Policy.cs','observer/Decisions/Vault.cs')
     $sources = $sources | ForEach-Object { (Resolve-Path -LiteralPath $_).Path }
