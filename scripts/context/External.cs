@@ -29,8 +29,7 @@ namespace IMHelper.Context
         {
             var mock = new Mock();
             var connector = new Dify(root, "account", "contact", () => mock);
-            connector.Save(new DifySettings { Endpoint = "https://synthetic.invalid/v1", Dataset = "test", Region = "测试",
-                Retention = "不保留", Key = "fake-test", DailyLimit = 4, Estimate = 1 });
+            connector.Save(new DifySettings("https://synthetic.invalid/v1", "test", "测试", "不保留", "fake-test", 1, 4));
             Require(connector.Settings().Key == null && new Dify(root, "account", "other", () => mock).Settings() == null, "scope");
             Func<string, bool, Findings> run = (query, accept) => connector.RetrieveAsync(query,
                 preview => accept && preview.Contains(query) && !preview.Contains("fake-test"), CancellationToken.None).GetAwaiter().GetResult();

@@ -14,8 +14,16 @@ namespace IMHelper.Context
     [Serializable]
     internal sealed class DifySettings
     {
-        internal string Endpoint, Dataset, Region, Retention, Key, Revision, Contact;
-        internal decimal Estimate, DailyLimit;
+        internal string Endpoint, Key, Revision, Contact;
+        internal readonly string Dataset, Region, Retention;
+        internal readonly decimal Estimate, DailyLimit;
+
+        internal DifySettings(string endpoint, string dataset, string region, string retention,
+            string key, decimal estimate, decimal dailyLimit)
+        {
+            Endpoint = endpoint; Dataset = dataset; Region = region; Retention = retention;
+            Key = key; Estimate = estimate; DailyLimit = dailyLimit;
+        }
     }
 
     [Serializable]
