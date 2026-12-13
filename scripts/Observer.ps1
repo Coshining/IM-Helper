@@ -51,7 +51,7 @@ try {
         throw 'Local visible chat OCR requires -AllowVisibleChats'
     }
     Build-Observer
-    if ($Action -in 'Test','Sample' -or ($Action -eq 'Start' -and $Mode -ne 'Demo')) {
+    if ($Action -in 'Test','Sample','Start') {
         $env:IMHELPER_UV = (Get-Command uv.exe).Source
         & powershell.exe -NoProfile -NonInteractive -File scripts/Test-WeixinProviders.ps1 -Mode Vision
         if ($LASTEXITCODE) { throw 'Provider check failed' }

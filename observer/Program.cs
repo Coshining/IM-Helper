@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Windows.Forms;
 
 internal static class Program
 {
@@ -9,6 +10,7 @@ internal static class Program
         try
         {
             Desktop.SetProcessDpiAwarenessContext(new IntPtr(-4));
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             bool created;
             using (var stop = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\IMHelper.ReadOnly.Stop", out created))
             {
@@ -16,6 +18,10 @@ internal static class Program
                 if (args[0] == "Discover") Weixin.Report();
                 else if (args[0] == "Test") { StateChecks.Run(); LayoutChecks.Run(); VisionChecks.Run(); }
                 else if (args[0] == "Sample") VisionChecks.Sample();
+                else if (args[0] == "Demo" || args[0] == "Assistant" || args[0] == "Weixin")
+                {
+                    using (var host = new Host(args[0], stop)) Application.Run(host);
+                }
                 else return 2;
                 return 0;
             }
