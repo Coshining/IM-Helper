@@ -20,7 +20,7 @@ namespace IMHelper.App
             ContextInvalidated += adapter.InvalidateManaged;
             Pages.Add("模型与费用", scope => {
                 if (scope.Synthetic || scope.Stop.IsCancellationRequested) return Ui.Label("当前模式不访问云端配置。", 480);
-                return new ReplySettingsPage(scope, DesktopReplies.OpenStore(scope.Account));
+                return new ReplySettingsPage(scope, DesktopReplies.OpenStore(scope.Account), InvalidateContext);
             });
         }
     }
@@ -90,7 +90,8 @@ namespace IMHelper.App
                         var plan = service.Preview(context);
                         if (plan.Status != ReplyStatus.Ready) return ReplyDisplay.Empty(ReplyDisplay.Reason(plan.Status));
                         var stop = pending.Token;
-                        Func<bool> current = () => !stop.IsCancellationRequested && turn.Identity == identity && turn.Verified;
+                        Func<bool> current = () => !stop.IsCancellationRequested && !plan.Revoked.IsCancellationRequested &&
+                            turn.Identity == identity && turn.Verified;
                         if (!current()) return ReplyDisplay.Empty(ReplyDisplay.Reason(ReplyStatus.Stale));
                         bool allowed = await confirm(owner, plan, stop);
                         if (!current()) return ReplyDisplay.Empty(ReplyDisplay.Reason(ReplyStatus.Stale));

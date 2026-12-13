@@ -204,6 +204,17 @@ namespace IMHelper.Replies.Checks
                 after.MonthlyReservedYuan == before.MonthlyReservedYuan + plan.EstimatedYuan, "preserve-ledger");
             store.Configure(settings, "renewed-fake");
             Assert(service.Preview(context).Status == ReplyStatus.Ready && store.Usage.MonthlyYuan == after.MonthlyYuan, "renewed");
+            bool notified = false;
+            using (var page = new ReplySettingsPage(scope, store, changed => notified = changed == scope))
+            {
+                Assert(page.LoadSaved(), "load-renewed");
+                page.ApiKey.Text = "unsaved-fake";
+                Assert(page.ClearSettings() && notified && !page.LoadSaved() && page.ApiKey.Text == "" &&
+                    !page.ApiKey.CanUndo && store.Settings == null, "clear-ui");
+            }
+            var demo = new DesktopScope(scope.Account, scope.Contact, false, true, stop.Token);
+            using (var page = new ReplySettingsPage(demo, other))
+                Assert(!page.ClearSettings() && other.Settings != null, "demo-no-clear");
         }
     }
 }

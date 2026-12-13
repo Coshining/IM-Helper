@@ -20,10 +20,16 @@ namespace IMHelper.Replies
         private readonly Label status = Ui.Label("保存仅写入本机。生成建议时仍需逐次核对出机预览。", 580);
         private readonly Button trial = Ui.Button("虚构样例试连");
         private readonly CancellationTokenSource lifetime;
+        private readonly Action<DesktopScope> invalidate;
         private ReplySettings loaded;
+        private int operation;
 
         internal ReplySettingsPage(DesktopScope scope, ReplyStore store)
+            : this(scope, store, null) { }
+
+        internal ReplySettingsPage(DesktopScope scope, ReplyStore store, Action<DesktopScope> invalidate)
         {
+            this.invalidate = invalidate;
             this.scope = scope;
             this.store = store;
             lifetime = CancellationTokenSource.CreateLinkedTokenSource(scope.Stop);
@@ -33,6 +39,14 @@ namespace IMHelper.Replies
             Padding = new Padding(18);
             var read = Ui.Button("读取配置与用量");
             var save = Ui.Button("加密保存", true);
+            var clear = Ui.Button("撤销并清除云配置");
+            clear.Click += delegate {
+                if (!Active) return;
+                var answer = MessageBox.Show(this, "确认撤销账号「" + scope.Account + "」所有会话的云建议连接？\n" +
+                    "将取消在途生成，删除本机模型配置和密钥，保留费用账本。\n已提交的请求仍可能计费。服务商端密钥需另行吊销。",
+                    "撤销并清除云配置", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (answer == DialogResult.Yes) ClearSettings();
+            };
             read.Click += delegate { LoadSaved(); };
             save.Click += delegate { SaveSettings(); };
             trial.Click += RunTrial;
@@ -44,12 +58,50 @@ namespace IMHelper.Replies
                 Row("模型版本", model), Row("数据保留说明", retention), Row("访问密钥", ApiKey),
                 Ui.Label("每次保存需重新输入密钥。单价单位：元 / 百万 Token。限额至少填一项，填 0 停止新请求。", 580),
                 Row("输入单价", input, "输出单价", output), Row("日限额（元）", daily, "月限额（元）", monthly),
-                Ui.Row(save, trial), status,
+                Ui.Row(save, trial, clear), status,
                 Ui.Label("按服务商用量和所填单价估算。超时或无用量时保留预估费用。本机限额不替代云端账单。", 580) });
             Enabled = Active;
         }
 
         private bool Active { get { return !IsDisposed && !Disposing && !scope.Synthetic && !lifetime.IsCancellationRequested; } }
+
+        private void ResetFields()
+        {
+            loaded = null;
+            foreach (var field in new[] { ApiKey, provider, region, endpoint, model, retention, input, output, daily, monthly })
+            {
+                field.Clear();
+                field.ClearUndo();
+            }
+        }
+
+        internal bool ClearSettings()
+        {
+            if (!Active) return false;
+            operation++;
+            ResetFields();
+            try
+            {
+                store.ClearConfiguration();
+            }
+            catch (Exception)
+            {
+                status.Text = "未能确认清除成功，请暂停使用并检查本机文件权限后重试。费用账本未主动删除。";
+                return false;
+            }
+            try
+            {
+                if (invalidate != null) invalidate(scope);
+                LoadSaved();
+                status.Text = "已撤销本账号云建议连接，清除本机配置和密钥，保留费用账本。服务商端密钥需另行吊销。";
+                return true;
+            }
+            catch (Exception)
+            {
+                status.Text = "本机配置和密钥已清除，界面刷新失败。请全部暂停后重新启用。";
+                return false;
+            }
+        }
 
         private static Control Row(string name, TextBox field, string other = null, TextBox second = null)
         {
@@ -68,7 +120,7 @@ namespace IMHelper.Replies
         internal bool LoadSaved()
         {
             if (!Active) return false;
-            ApiKey.Clear();
+            ResetFields();
             try
             {
                 var state = store.Read();
@@ -116,6 +168,7 @@ namespace IMHelper.Replies
                     settings.TimeoutMilliseconds = loaded.TimeoutMilliseconds;
                 }
                 store.Configure(settings, ApiKey.Text);
+                operation++;
                 if (!LoadSaved()) return false;
                 status.Text = "已按当前 Windows 用户加密保存。试连只使用已保存的设置，可能计费。";
                 return true;
@@ -123,13 +176,14 @@ namespace IMHelper.Replies
             catch (FormatException) { status.Text = "请使用非负数字和小数点填写单价、限额。"; }
             catch (ArgumentException) { status.Text = "请核对服务信息、HTTPS 地址、密钥、正数单价及至少一个限额。"; }
             catch (Exception) { status.Text = "保存失败，请检查本机存储。"; }
-            finally { ApiKey.Clear(); }
+            finally { ApiKey.Clear(); ApiKey.ClearUndo(); }
             return false;
         }
 
         private async void RunTrial(object sender, EventArgs args)
         {
             if (!Active || !trial.Enabled) return;
+            int current = ++operation;
             trial.Enabled = false;
             try
             {
@@ -141,17 +195,18 @@ namespace IMHelper.Replies
                 var stop = lifetime.Token;
                 if (!await ReplyConsent.AskAsync(FindForm(), plan, stop))
                 {
-                    if (Active) status.Text = "已取消试连，未发出请求。";
+                    if (Active && current == operation) status.Text = "已取消试连，未发出请求。";
                     return;
                 }
-                if (!Active) return;
+                if (!Active || current != operation || plan.Revoked.IsCancellationRequested) return;
                 status.Text = "正在使用已保存的配置测试虚构样例…";
                 var result = await service.GenerateAsync(plan, plan.Data, () => !stop.IsCancellationRequested, stop);
-                if (!Active) return;
+                if (!Active || current != operation) return;
+                if (plan.Revoked.IsCancellationRequested) { status.Text = "连接已变化，试连结果已丢弃。"; return; }
                 var shown = ReplyDisplay.Show(result);
                 status.Text = shown.First.Length == 0 ? shown.Risk : "试连成功：" + shown.First + "\n" + shown.Basis;
             }
-            catch (Exception) { if (Active) status.Text = "试连失败，请检查配置和本机授权。"; }
+            catch (Exception) { if (Active && current == operation) status.Text = "试连失败，请检查配置和本机授权。"; }
             finally { if (Active) trial.Enabled = true; }
         }
 

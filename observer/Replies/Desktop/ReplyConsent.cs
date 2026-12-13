@@ -98,11 +98,13 @@ namespace IMHelper.Replies
         internal static async Task<bool> AskAsync(IWin32Window owner, ReplyPreview plan, CancellationToken stop, string managedScope)
         {
             if (stop.IsCancellationRequested || plan.Status != ReplyStatus.Ready || owner == null) return false;
-            using (var dialog = new ReplyConsent(plan, stop, managedScope))
+            using (var linked = CancellationTokenSource.CreateLinkedTokenSource(stop, plan.Revoked))
+            using (var dialog = new ReplyConsent(plan, linked.Token, managedScope))
             {
+                if (linked.IsCancellationRequested) return false;
                 dialog.Show(owner);
-                using (stop.Register(dialog.CancelPreview))
-                    return await dialog.answer.Task && !stop.IsCancellationRequested;
+                using (linked.Token.Register(dialog.CancelPreview))
+                    return await dialog.answer.Task && !linked.IsCancellationRequested;
             }
         }
 
