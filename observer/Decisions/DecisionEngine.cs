@@ -88,11 +88,7 @@ namespace IMHelper.Decisions
                 var active = session.Record.Unsettled;
                 if (active != null && active.Status == Stage.Submitting && now >= active.StartedUtc.AddSeconds(10))
                 {
-                    active.Status = session.State = session.Record.Status = Stage.Unknown;
-                    active.FinishedUtc = now;
-                    session.Invalidate("回显超时，需本人核查", true);
-                    dirty = true;
-                    notices.Add(new Notice(active.Id, false));
+                    Finish(session, active, Stage.Unknown);
                 }
                 if (session.End != default(DateTime) && now >= session.End)
                 {
