@@ -77,8 +77,21 @@ namespace IMHelper.Memory
                 source.duringRead = null;
                 source.gap = true;
                 check(run(new HistoryRange(5)).Reason == HistoryStop.Gap && read().HasGap,"reported gap");
+                var before = read().Revision;
+                using (var temporary = new CancellationTokenSource())
+                {
+                    var original = source.target;
+                    source.target = new HistoryTarget(original.Title, original.Window, temporary.Token, () => true);
+                    source.duringRead = temporary.Cancel;
+                    source.gap = false;
+                    source.pages = new[]{new[]{row(0),row(1)}};
+                    check(run(new HistoryRange(5)).Reason == HistoryStop.Cancelled && read().Revision == before &&
+                        source.restored == 4 && gate.Idle,"revoked page discarded");
+                    check(run(new HistoryRange(5)).Reason == HistoryStop.Denied && source.reads == 0,"revoked preview blocked");
+                    source.target = original;
+                }
                 source.duringRead = cancel.Cancel;
-                check(run(new HistoryRange(5)).Reason == HistoryStop.Cancelled && source.ended == 7 && gate.Idle,"cancelled");
+                check(run(new HistoryRange(5)).Reason == HistoryStop.Cancelled && source.ended == 8 && gate.Idle,"cancelled");
                 grant.Cancel();
                 check(!source.target.Valid(scope,"demo","合成"),"revoked proof");
             }
