@@ -39,13 +39,13 @@ try {
         Log "SOURCE $blob $path"
         $file
     }
-    $qa = @('Harness.cs','ImportCases.cs','Transport.cs','RestartCases.cs','VersionCases.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    $qa = @('Harness.cs','ImportCases.cs','Transport.cs','RestartCases.cs','VersionCases.cs','PhoneCases.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     $exe = Join-Path $run 'Probe.exe'
     $refs = 'System.Runtime.Serialization','System.Net.Http','System.Xml.Linq' | ForEach-Object { "/r:$_.dll" }
     & $compiler /nologo /langversion:5 /codepage:65001 /warnaserror /platform:x64 "/out:$exe" @refs @files @qa | ForEach-Object { Log $_ }
     if ($LASTEXITCODE) { throw 'Compiler failed' }
-    foreach ($phase in @('import','submit','resume','version','cleanup')) {
+    foreach ($phase in @('import','submit','resume','version','cleanup','phone')) {
         & $exe $run $phase | ForEach-Object { Log $_ }
         if ($LASTEXITCODE -eq 2) { $exitCode = 2 }
         elseif ($LASTEXITCODE) { throw "Probe error: $phase" }

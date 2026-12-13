@@ -59,6 +59,7 @@ namespace IMHelper.Learning
                     case "resume": ResumeCases(); break;
                     case "version": VersionCases(); break;
                     case "cleanup": CleanupCases(); break;
+                    case "phone": PhoneCases(); break;
                     default: throw new ArgumentException();
                 }
                 Console.WriteLine("SUMMARY {0} checks={1} failed={2}", args[1], checks, failed);
