@@ -1,7 +1,8 @@
 #requires -Version 5.1
-param()
+param([ValidateSet('ac18c10','12e2eb4')][string]$Product = '12e2eb4')
 $ErrorActionPreference = 'Stop'
-$base = 'ac18c103370ef8d9cc4b9d33ecd45d436c22a86f'
+$base = if ($Product -eq '12e2eb4') { '12e2eb4a12daadedc7bfa883c406d04df480b64a' } else { 'ac18c103370ef8d9cc4b9d33ecd45d436c22a86f' }
+$original = 'ec04c36416c48a8f0e937bf28ed1961688553ed7'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $logs = Join-Path $PSScriptRoot 'logs'
 $null = [IO.Directory]::CreateDirectory($logs)
@@ -15,7 +16,7 @@ function Record([string]$state) {
     Add-Content -LiteralPath $log -Encoding UTF8 -Value $line
     Write-Output $line
 }
-Record "begin base=$base PS=$($PSVersionTable.PSVersion) OS=$([Environment]::OSVersion.Version) CLR=$([Environment]::Version)"
+Record "begin base=$base tests=$original PS=$($PSVersionTable.PSVersion) OS=$([Environment]::OSVersion.Version) CLR=$([Environment]::Version)"
 $null = New-Item -Path $work -ItemType Directory
 $priorTemp = $env:TEMP
 $priorTmp = $env:TMP
@@ -29,12 +30,17 @@ try {
     if ($LASTEXITCODE) { throw 'Missing pinned source' }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($archive, $work)
+    $suiteArchive = Join-Path $work 'original.zip'
+    & git --no-replace-objects -C $root archive --format=zip "--output=$suiteArchive" $original -- 'scripts/qa-context/*.cs'
+    if ($LASTEXITCODE) { throw 'Missing original assertions' }
+    [IO.Compression.ZipFile]::ExtractToDirectory($suiteArchive, $work)
     $framework = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319"
     $refs = @('System.Security','System.Runtime.Serialization','System.IO.Compression',
         'System.IO.Compression.FileSystem','System.Xml.Linq','System.Net.Http','System.Web.Extensions') | ForEach-Object { "/r:$_.dll" }
     $refs += @('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { "/r:$framework/WPF/$_.dll" }
     $inputs = @(Get-ChildItem -LiteralPath (Join-Path $work 'observer') -Recurse -File -Filter '*.cs')
-    $tests = @(Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.cs')
+    $tests = @(Get-ChildItem -LiteralPath (Join-Path $work 'scripts/qa-context') -File -Filter '*.cs')
+    if ($tests.Count -ne 5) { throw 'Unexpected original suite' }
     $rsp = Join-Path $work 'sources.rsp'
     $paths = ($inputs + $tests) | ForEach-Object { '"' + $_.FullName + '"' }
     [IO.File]::WriteAllLines($rsp,[string[]]$paths,[Text.Encoding]::UTF8)
