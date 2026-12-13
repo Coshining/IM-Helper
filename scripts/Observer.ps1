@@ -54,7 +54,7 @@ function Build-Observer {
     $response = Join-Path $tree 'sources.rsp'
     if (!$Revision) { $response = Join-Path $bin 'sources.rsp' }
     [IO.File]::WriteAllLines($response, [string[]]@($sources | ForEach-Object { '"' + $_ + '"' }), [Text.Encoding]::UTF8)
-    $diagnostics = @(& "$framework/csc.exe" /nologo /define:IMHELPER_APP /langversion:5 /codepage:65001 /target:winexe /platform:x64 /warnaserror /warnaserror-:0649 "/out:$output" @refs "@$response")
+    $diagnostics = @(& "$framework/csc.exe" /nologo /define:IMHELPER_APP /langversion:5 /codepage:65001 /target:winexe /platform:x64 /warnaserror "/out:$output" @refs "@$response")
     foreach ($line in $diagnostics) {
         if ($line -match '^.*(observer[\\/][a-zA-Z0-9_.\\/-]+\.cs\(\d+,\d+\)).*?\b(CS\d{4})\b') {
             Write-State "compiler=$($Matches[2]) source=$($Matches[1])"
