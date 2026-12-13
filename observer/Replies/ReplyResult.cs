@@ -129,6 +129,23 @@ namespace IMHelper.Replies
             }
         }
 
+        private static string Comparable(string value)
+        {
+            return Regex.Replace(value.Normalize(NormalizationForm.FormKC), @"[\s\p{P}\p{Cf}]", "").ToUpperInvariant();
+        }
+
+        private static bool RepeatsInternal(string body, string field)
+        {
+            string note = Comparable(field);
+            return body == note || (note.Length >= 4 && body.Contains(note));
+        }
+
+        private static bool NonFactual(string text)
+        {
+            return Regex.IsMatch(text, @"\A(?:你好|您好|谢谢|感谢|不客气|不用谢|早上好|(?:我|让我)?(?:再|先)?(?:核实|确认|查证)(?:一下)?|" +
+                @"(?:请问|方便说下|能否补充|可以补充|您指的是|你指的是|想问|请补充).{0,80}(?:哪|什么|几|吗|呢|情况|信息).{0,30})\z");
+        }
+
         private static ReplyResult ParseContent(XElement root, ReplyEvidence[] sources, string key)
         {
             var choice = Field(root, "choices", "array").Elements().Single();
@@ -143,10 +160,20 @@ namespace IMHelper.Replies
                 throw new InvalidDataException();
             var ids = Field(content, "citations", "array").Elements().Select(Number).ToArray();
             if (ids.Distinct().Count() != ids.Length || ids.Any(id => id < 1 || id > sources.Length)) throw new InvalidDataException();
+            string judgment = Text(content, "judgment"), risk = Text(content, "risk"), next = Text(content, "next");
+            string basis = Text(content, "basis");
+            var decision = Decision(Text(content, "decision"));
+            foreach (var candidate in pair)
+            {
+                string body = Comparable(candidate.Body);
+                if (body.Length == 0 || RepeatsInternal(body, judgment) || RepeatsInternal(body, next) ||
+                    RepeatsInternal(body, risk) || body == Comparable(basis)) throw new InvalidDataException();
+                if (sources.Length != 0 && ids.Length == 0 && !NonFactual(body)) throw new InvalidDataException();
+            }
             return new ReplyResult(ReplyStatus.Success) {
-                Candidates = Array.AsReadOnly(pair), RecommendedIndex = index, Judgment = Text(content, "judgment"),
-                Citations = Array.AsReadOnly(ids.Select(id => sources[id - 1]).ToArray()), Basis = Text(content, "basis"),
-                Risk = Text(content, "risk"), Decision = Decision(Text(content, "decision")), Next = Text(content, "next")
+                Candidates = Array.AsReadOnly(pair), RecommendedIndex = index, Judgment = judgment,
+                Citations = Array.AsReadOnly(ids.Select(id => sources[id - 1]).ToArray()), Basis = basis,
+                Risk = risk, Decision = decision, Next = next
             };
         }
 

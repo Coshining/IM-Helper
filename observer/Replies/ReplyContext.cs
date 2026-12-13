@@ -103,7 +103,8 @@ namespace IMHelper.Replies
             "{\"candidates\":[{\"body\":\"正文一\",\"tone\":\"语气一\"},{\"body\":\"正文二\",\"tone\":\"语气二\"}]," +
             "\"recommended\":1,\"judgment\":\"判断\",\"basis\":\"依据或缺失说明\",\"citations\":[]," +
             "\"risk\":\"风险或无\",\"decision\":\"clarify\",\"next\":\"下一步或待决定问题\"}。" +
-            "recommended为1或2，citations只填引用的Evidence数字编号。";
+            "recommended为1或2，citations只填引用的Evidence数字编号。任一正文包含资料事实时必须列出对应编号。" +
+            "不要把内部判断、风险和下一步复述到任一正文中。";
 
         [DataMember] public ReplyMessage[] Messages { get; set; }
         [DataMember(EmitDefaultValue = false)] public string Profile { get; set; }
