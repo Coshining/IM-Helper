@@ -157,6 +157,9 @@ internal sealed class ActionChecks : IDisposable
             using (var test = new ActionChecks()) test.Late(true);
             using (var test = new ActionChecks()) test.InterruptPending();
             Console.WriteLine("actions pass={0} fail={1}", passed, failed);
+#if EDGE
+            if (!HostChecks.Run()) return 2;
+#endif
             return failed == 0 ? 0 : 2;
         }
         catch (Exception error)

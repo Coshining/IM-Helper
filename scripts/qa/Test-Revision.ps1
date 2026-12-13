@@ -102,6 +102,10 @@ try {
         $extra = @($files | Where-Object { (Split-Path -Leaf $_) -ne 'ReplayDesktop.cs' })
         $extra += Join-Path $out 'ActionDesktop.cs'
         $extra += Join-Path $PSScriptRoot 'ActionChecks.cs'
+        if (($app -contains $lifetime) -and (Source 'Host.cs') -match 'edge\.Fold\(') {
+            $options += '/define:EDGE'
+            $extra += Join-Path $PSScriptRoot 'HostChecks.cs'
+        }
         $actions = Join-Path $out 'Actions.exe'
         & $compiler /nologo /codepage:65001 /target:exe /platform:x64 /warnaserror /main:ActionChecks "/out:$actions" @options @extra |
             ForEach-Object { Report $_ }

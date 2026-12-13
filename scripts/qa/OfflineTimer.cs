@@ -26,13 +26,15 @@ internal sealed partial class WindowLifetime
 {
     private static readonly Dictionary<IntPtr, Action> Listeners = new Dictionary<IntPtr, Action>();
     private static int sequence;
+    internal static int DestroyCount { get; private set; }
     private IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEvent handler, int pid, int thread, uint flags)
     {
         var key = new IntPtr(++sequence);
         var original = Desktop.Layers.Single(layer => layer.Target.Handle == target.Handle);
         Listeners.Add(key, delegate {
-            if (!Desktop.Layers.Contains(original) && first <= 0x8001 && last >= 0x8001)
-                handler(key, 0x8001, original.Target.Handle, 0, 0, (uint)thread, 0);
+            if (Desktop.Layers.Contains(original) || first > 0x8001 || last < 0x8001) return;
+            DestroyCount++;
+            handler(key, 0x8001, original.Target.Handle, 0, 0, (uint)thread, 0);
         });
         return key;
     }
