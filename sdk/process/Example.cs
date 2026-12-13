@@ -28,5 +28,10 @@ internal sealed class Example
             messages = new[] { new Message { anchor = "a", direction = "other", text = "请问几点开门？" } } };
     }
 
-    private static void Main() { Rpc.Serve(new Example().Handle); }
+    private static int Main()
+    {
+        try { Rpc.Serve(new Example().Handle); return 0; }
+        catch (System.IO.InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
+        catch (Exception error) { Console.Error.WriteLine(error.GetType().Name); return 2; }
+    }
 }

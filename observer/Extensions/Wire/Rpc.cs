@@ -56,7 +56,7 @@ namespace IMHelper.Extensions.V1
 
         public static void Serve(Func<Rpc, Action<string, object>, object> dispatch)
         {
-            using (var input = new StreamReader(Console.OpenStandardInput(), Codec.Utf8, false))
+            using (var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(true, true), false))
             using (var output = new StreamWriter(Console.OpenStandardOutput(), Codec.Utf8) { AutoFlush = true, NewLine = "\n" })
             try
             {
